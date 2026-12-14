@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -19,6 +20,26 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+ICON_NAMES = (
+    "agenda",
+    "minutes",
+    "calendar",
+    "survey",
+    "sign-up",
+    "donate",
+    "chat",
+    "info",
+    "people",
+    "vote",
+    "map",
+    "video",
+    "document",
+    "email",
+    "phone",
+    "link",
+)
+DEFAULT_ICON = "link"
 
 
 def utcnow() -> datetime:
@@ -88,6 +109,8 @@ class Meeting(Base):
         Enum(MeetingStatus, native_enum=False), default=MeetingStatus.draft, index=True
     )
     public_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    links_title: Mapped[str | None] = mapped_column(String(80))
+    links_subtitle: Mapped[str | None] = mapped_column(String(160))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizers.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -97,6 +120,52 @@ class Meeting(Base):
     checkins: Mapped[list[Checkin]] = relationship(
         back_populates="meeting", cascade="all, delete-orphan"
     )
+    links: Mapped[list[MeetingLink]] = relationship(
+        back_populates="meeting",
+        cascade="all, delete-orphan",
+        order_by="MeetingLink.position",
+    )
+
+
+class MeetingLink(Base):
+    __tablename__ = "meeting_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    meeting_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(80))
+    subtitle: Mapped[str | None] = mapped_column(String(120))
+    url: Mapped[str] = mapped_column(String(2048))
+    icon: Mapped[str] = mapped_column(
+        String(40), default=DEFAULT_ICON, server_default=text(f"'{DEFAULT_ICON}'")
+    )
+    hidden: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    meeting: Mapped[Meeting] = relationship(back_populates="links")
+
+
+class SiteSetting(Base):
+    __tablename__ = "site_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_site_settings_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    title: Mapped[str] = mapped_column(String(80), default="", server_default=text("''"))
+    subtitle: Mapped[str] = mapped_column(String(160), default="", server_default=text("''"))
+    facebook: Mapped[str | None] = mapped_column(String(2048))
+    instagram: Mapped[str | None] = mapped_column(String(2048))
+    tiktok: Mapped[str | None] = mapped_column(String(2048))
+    threads: Mapped[str | None] = mapped_column(String(2048))
+    x: Mapped[str | None] = mapped_column(String(2048))
+    bluesky: Mapped[str | None] = mapped_column(String(2048))
+    website: Mapped[str | None] = mapped_column(String(2048))
 
 
 class Organizer(Base):

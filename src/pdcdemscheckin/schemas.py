@@ -3,7 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from .models import MeetingStatus, OrganizerRole
+from .links import SOCIAL_PLATFORMS, validate_address, validate_icon
+from .models import DEFAULT_ICON, MeetingStatus, OrganizerRole
 
 
 class ApiModel(BaseModel):
@@ -42,6 +43,7 @@ class MeetingCreate(ApiModel):
     starts_at: datetime
     location: str | None = Field(default=None, max_length=240)
     attendee_message: str | None = Field(default=None, max_length=2000)
+    copy_links: bool = False
 
 
 class MeetingUpdate(ApiModel):
@@ -49,6 +51,71 @@ class MeetingUpdate(ApiModel):
     starts_at: datetime | None = None
     location: str | None = Field(default=None, max_length=240)
     attendee_message: str | None = Field(default=None, max_length=2000)
+    links_title: str | None = Field(default=None, max_length=80)
+    links_subtitle: str | None = Field(default=None, max_length=160)
+
+
+class MeetingLinkCreate(ApiModel):
+    title: str = Field(min_length=1, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=120)
+    url: str = Field(max_length=2048)
+    icon: str = DEFAULT_ICON
+    hidden: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        return validate_address(value)
+
+    @field_validator("icon")
+    @classmethod
+    def check_icon(cls, value: str) -> str:
+        return validate_icon(value)
+
+
+class MeetingLinkUpdate(ApiModel):
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=120)
+    url: str | None = Field(default=None, max_length=2048)
+    icon: str | None = None
+    hidden: bool | None = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return validate_address(value)
+
+    @field_validator("icon")
+    @classmethod
+    def check_icon(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return validate_icon(value)
+
+
+class MeetingLinksOrder(ApiModel):
+    link_ids: list[UUID]
+
+
+class SiteSettingsUpdate(ApiModel):
+    title: str | None = Field(default=None, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=160)
+    facebook: str | None = Field(default=None, max_length=2048)
+    instagram: str | None = Field(default=None, max_length=2048)
+    tiktok: str | None = Field(default=None, max_length=2048)
+    threads: str | None = Field(default=None, max_length=2048)
+    x: str | None = Field(default=None, max_length=2048)
+    bluesky: str | None = Field(default=None, max_length=2048)
+    website: str | None = Field(default=None, max_length=2048)
+
+    @field_validator(*SOCIAL_PLATFORMS)
+    @classmethod
+    def validate_social_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return validate_address(value, require_https=True)
 
 
 class MeetingStatusUpdate(ApiModel):
