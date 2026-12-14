@@ -6,7 +6,14 @@ import pytest_asyncio
 from pdcdemscheckin import public
 from pdcdemscheckin.app import create_app
 from pdcdemscheckin.auth import hash_password
-from pdcdemscheckin.models import Base, Meeting, MeetingStatus, Organizer, OrganizerRole
+from pdcdemscheckin.models import (
+    Base,
+    Meeting,
+    MeetingStatus,
+    Organizer,
+    OrganizerRole,
+    SiteSetting,
+)
 from pdcdemscheckin.settings import Settings
 
 
@@ -51,6 +58,33 @@ async def open_meeting(app):
         db.add(meeting)
         await db.flush()
     return meeting
+
+
+@pytest_asyncio.fixture
+async def draft_meeting(app):
+    meeting = Meeting(
+        title="Draft Meeting",
+        starts_at=datetime(2026, 8, 24, 23, 0, tzinfo=UTC),
+        status=MeetingStatus.draft,
+        public_token="draft-meeting-token",
+    )
+    async with app.ctx.db.session() as db:
+        db.add(meeting)
+        await db.flush()
+    return meeting
+
+
+@pytest_asyncio.fixture
+async def site_setting(app):
+    setting = SiteSetting(
+        id=1,
+        title="Committee links",
+        subtitle="Helpful resources",
+    )
+    async with app.ctx.db.session() as db:
+        db.add(setting)
+        await db.flush()
+    return setting
 
 
 @pytest_asyncio.fixture
