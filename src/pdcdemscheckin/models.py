@@ -156,7 +156,9 @@ class SiteSetting(Base):
     __tablename__ = "site_settings"
     __table_args__ = (CheckConstraint("id = 1", name="ck_site_settings_singleton"),)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, default=1, autoincrement=False
+    )
     title: Mapped[str] = mapped_column(String(80), default="", server_default=text("''"))
     subtitle: Mapped[str] = mapped_column(String(160), default="", server_default=text("''"))
     facebook: Mapped[str | None] = mapped_column(String(2048))

@@ -32,7 +32,7 @@ def upgrade() -> None:
     op.create_index("ix_meeting_links_meeting_id", "meeting_links", ["meeting_id"])
     op.create_table(
         "site_settings",
-        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("id", sa.Integer(), autoincrement=False, nullable=False),
         sa.Column("title", sa.String(80), server_default=sa.text("''"), nullable=False),
         sa.Column("subtitle", sa.String(160), server_default=sa.text("''"), nullable=False),
         sa.Column("facebook", sa.String(2048), nullable=True),
