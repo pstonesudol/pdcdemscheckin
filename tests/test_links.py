@@ -250,6 +250,74 @@ async def test_meeting_and_site_setting_length_limits(app, open_meeting, organiz
 
 
 @pytest.mark.asyncio
+async def test_admin_meeting_responses_expose_raw_link_overrides(app, open_meeting, organizer):
+    response = await api(
+        app,
+        "PUT",
+        "/api/v1/admin/site-settings",
+        organizer=organizer,
+        payload={"title": "Site title", "subtitle": "Site subtitle"},
+        csrf=True,
+    )
+    assert response.status == 200
+
+    response = await api(
+        app,
+        "GET",
+        "/api/v1/admin/meetings",
+        organizer=organizer,
+    )
+    listed = next(item for item in response.json if item["id"] == str(open_meeting.id))
+    assert listed["links_title"] is None
+    assert listed["links_subtitle"] is None
+
+    response = await api(
+        app,
+        "PATCH",
+        f"/api/v1/admin/meetings/{open_meeting.id}",
+        organizer=organizer,
+        payload={"links_title": "Meeting page", "links_subtitle": "Meeting subtitle"},
+        csrf=True,
+    )
+    assert response.status == 200
+    assert response.json["links_title"] == "Meeting page"
+    assert response.json["links_subtitle"] == "Meeting subtitle"
+
+    response = await api(
+        app,
+        "GET",
+        "/api/v1/admin/meetings",
+        organizer=organizer,
+    )
+    listed = next(item for item in response.json if item["id"] == str(open_meeting.id))
+    assert listed["links_title"] == "Meeting page"
+    assert listed["links_subtitle"] == "Meeting subtitle"
+
+    response = await api(
+        app,
+        "PATCH",
+        f"/api/v1/admin/meetings/{open_meeting.id}",
+        organizer=organizer,
+        payload={"links_title": None, "links_subtitle": None},
+        csrf=True,
+    )
+    assert response.status == 200
+    assert response.json["links_title"] is None
+    assert response.json["links_subtitle"] is None
+
+    await make_link(app, open_meeting.id, title="Visible")
+    preview = await api(
+        app,
+        "GET",
+        f"/api/v1/admin/meetings/{open_meeting.id}/links/preview",
+        organizer=organizer,
+    )
+    assert preview.status == 200
+    assert preview.json["title"] == "Site title"
+    assert preview.json["subtitle"] == "Site subtitle"
+
+
+@pytest.mark.asyncio
 async def test_icon_names_are_validated_and_default_to_link(app, open_meeting, organizer):
     async with app.ctx.db.session() as db:
         for name in ICON_NAMES:

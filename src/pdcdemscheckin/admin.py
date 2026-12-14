@@ -62,6 +62,14 @@ from .schemas import (
 admin_bp = Blueprint("admin", url_prefix="/api/v1/admin")
 
 
+def admin_meeting_json(meeting: Meeting) -> dict[str, Any]:
+    return {
+        **meeting_json(meeting),
+        "links_title": meeting.links_title,
+        "links_subtitle": meeting.links_subtitle,
+    }
+
+
 def profile_json(profile: Profile) -> dict[str, Any]:
     return {
         "id": str(profile.id),
@@ -199,7 +207,7 @@ async def dashboard(request: Request):
                 "meetings": meeting_count or 0,
             },
             "recent_meetings": [
-                {**meeting_json(item), "checkin_count": len(item.checkins)} for item in recent
+                {**admin_meeting_json(item), "checkin_count": len(item.checkins)} for item in recent
             ],
         }
 
@@ -217,7 +225,7 @@ async def list_meetings(request: Request):
         ).scalars()
         return [
             {
-                **meeting_json(item),
+                **admin_meeting_json(item),
                 "public_token": item.public_token,
                 "checkin_count": len(item.checkins),
             }
@@ -238,7 +246,7 @@ async def create_meeting(request: Request):
         db.add(meeting)
         await db.flush()
         await audit(
-            db, request, "meeting.created", "meeting", meeting.id, after=meeting_json(meeting)
+            db, request, "meeting.created", "meeting", meeting.id, after=admin_meeting_json(meeting)
         )
         if payload.copy_links:
             source, copied = await copy_links_from_latest_source(db, meeting)
@@ -256,7 +264,7 @@ async def create_meeting(request: Request):
                     "links": [link_json(link) for link in copied],
                 },
             )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}, 201
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}, 201
 
 
 @admin_bp.patch("/meetings/<meeting_id:uuid>")
@@ -267,7 +275,7 @@ async def update_meeting(request: Request, meeting_id: UUID):
         meeting = await db.get(Meeting, meeting_id)
         if not meeting:
             raise NotFound("Meeting not found")
-        before = meeting_json(meeting)
+        before = admin_meeting_json(meeting)
         for field, value in payload.model_dump(exclude_unset=True).items():
             setattr(meeting, field, value)
         await db.flush()
@@ -278,9 +286,9 @@ async def update_meeting(request: Request, meeting_id: UUID):
             "meeting",
             meeting.id,
             before=before,
-            after=meeting_json(meeting),
+            after=admin_meeting_json(meeting),
         )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}
 
 
 @admin_bp.patch("/meetings/<meeting_id:uuid>/status")
@@ -324,7 +332,7 @@ async def update_meeting_status(request: Request, meeting_id: UUID):
             before=before,
             after={"status": meeting.status.value},
         )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}
 
 
 @admin_bp.get("/meetings/<meeting_id:uuid>/qr.svg")
@@ -361,7 +369,7 @@ async def meeting_checkins(request: Request, meeting_id: UUID):
             )
         ).all()
         return {
-            "meeting": meeting_json(meeting),
+            "meeting": admin_meeting_json(meeting),
             "checkins": [
                 {
                     "id": str(checkin.id),
@@ -1167,7 +1175,7 @@ async def links_copy_source(request: Request, meeting_id: UUID):
         source = await find_copy_source(db, meeting_id)
         if not source:
             return json(None)
-        return {**meeting_json(source), "link_count": len(source.links)}
+        return {**admin_meeting_json(source), "link_count": len(source.links)}
 
 
 @admin_bp.post("/meetings/<meeting_id:uuid>/links/copy")
