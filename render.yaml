@@ -24,6 +24,10 @@ services:
         generateValue: true
       - key: PDC_SECURE_COOKIES
         value: "true"
+      - key: PDC_TRUSTED_PROXY_HEADER
+        value: X-Forwarded-For
+      - key: PDC_PROXIES_COUNT
+        value: "1"
       - key: PDC_SEED_ADMIN_EMAIL
         sync: false
       - key: PDC_SEED_ADMIN_PASSWORD

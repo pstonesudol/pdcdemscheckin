@@ -246,6 +246,38 @@ curl --fail http://127.0.0.1:8000/api/health
 - The root URL loads the active check-in; without one, it displays the splash page.
 - Each profile can check in only once per meeting.
 
+## Check-in rate limits
+
+The app limits are per visitor address and meeting, not shared by everyone at a meeting. The
+visitor address comes from Sanic's own proxy settings rather than the raw socket peer, because
+Render terminates TLS at its edge and the app only ever sees Render's proxy as the peer:
+
+- `PDC_TRUSTED_PROXY_HEADER` (default `X-Forwarded-For`) names the header Render appends the
+  real client address to. Render's hosted runtimes set `FORWARDED_ALLOW_IPS=*` for exactly this
+  purpose; see [Render's default environment
+  variables](https://render.com/docs/environment-variables).
+- `PDC_PROXIES_COUNT` (default `1`) tells Sanic to trust only the last hop of that header, so a
+  visitor who sends their own `X-Forwarded-For` cannot choose their own address; only the entry
+  Render itself appended is used.
+- When no trusted address is available, the app falls back to the raw socket peer
+  (`request.client_ip`).
+- The header name is a setting rather than hardcoded so a future move to Railway can point it at
+  a different header.
+
+Three separate limits apply, each a one-minute sliding window kept in an in-memory map on the
+single server process the app runs as today:
+
+- `PDC_PAGE_RATE_LIMIT` (default `600`): opening a meeting page, per address and meeting.
+- `PDC_CHECKIN_RATE_LIMIT` (default `300`): looking up an email, checking in, or creating a
+  profile, per address and meeting.
+- `PDC_EMAIL_LOOKUP_RATE_LIMIT` (default `10`): looking up the same email, per meeting, from any
+  address, so nobody can probe one person's status repeatedly.
+
+Visitor and organizer addresses are only ever used inside SHA-256-hashed rate-limit keys; they are
+never logged or stored. Expired or empty rate-limit entries are swept out of memory periodically
+so the map does not grow without bound. Organizer sign-in (`PDC_LOGIN_RATE_LIMIT`,
+`PDC_LOGIN_RATE_WINDOW_SECONDS`) uses the same corrected address, keyed together with the email.
+
 ## Deployment
 
 Render is the primary production target. The checked-in `render.yaml` Blueprint creates:
