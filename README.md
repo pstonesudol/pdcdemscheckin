@@ -256,9 +256,13 @@ Render terminates TLS at its edge and the app only ever sees Render's proxy as t
   real client address to. Render's hosted runtimes set `FORWARDED_ALLOW_IPS=*` for exactly this
   purpose; see [Render's default environment
   variables](https://render.com/docs/environment-variables).
-- `PDC_PROXIES_COUNT` (default `1`) tells Sanic to trust only the last hop of that header, so a
-  visitor who sends their own `X-Forwarded-For` cannot choose their own address; only the entry
-  Render itself appended is used.
+- `PDC_PROXIES_COUNT` (default `0`) tells Sanic how many hops of that header to trust. Direct
+  deployments such as the native server or Docker Compose publish the app port with no reverse
+  proxy in front, so the default trusts no proxy header and any client-supplied
+  `X-Forwarded-For` is ignored in favor of the real socket peer. Render's `render.yaml` sets
+  `PDC_PROXIES_COUNT=1` explicitly because Render terminates TLS at its edge and appends the
+  real client address; Sanic then trusts only the last hop, so a visitor who sends their own
+  `X-Forwarded-For` cannot choose their own address.
 - When no trusted address is available, the app falls back to the raw socket peer
   (`request.client_ip`).
 - The header name is a setting rather than hardcoded so a future move to Railway can point it at

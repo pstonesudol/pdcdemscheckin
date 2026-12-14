@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     checkin_rate_limit: int = 300
     email_lookup_rate_limit: int = 10
     trusted_proxy_header: str = "X-Forwarded-For"
-    proxies_count: int = 1
+    proxies_count: int = 0
     login_rate_limit: int = 5
     login_rate_window_seconds: int = 15 * 60
     onetap_api_key: str = ""

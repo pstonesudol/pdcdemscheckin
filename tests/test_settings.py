@@ -16,6 +16,14 @@ def production_settings(**overrides):
     return Settings(**values)
 
 
+def test_proxy_trust_is_disabled_by_default():
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///./test.db",
+        session_secret="test-secret",
+    )
+    assert settings.proxies_count == 0
+
+
 def test_render_database_url_uses_psycopg_driver():
     settings = production_settings()
     assert settings.database_url == "postgresql+psycopg://pdc:secret@db.example/pdc"

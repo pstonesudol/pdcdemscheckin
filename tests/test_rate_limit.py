@@ -4,6 +4,8 @@ import pytest
 from conftest import forwarded_for
 
 from pdcdemscheckin import public
+from pdcdemscheckin.app import create_app
+from pdcdemscheckin.settings import Settings
 
 
 def profile_payload(index: int) -> dict:
@@ -175,6 +177,51 @@ async def test_login_rate_limit_uses_client_ip_and_allows_five_attempts(app, org
         assert other_address.status == 401
     finally:
         app.ctx.login_attempts.clear()
+
+
+@pytest.mark.asyncio
+async def test_direct_deployment_ignores_forged_forwarded_for(app, open_meeting):
+    settings = Settings(
+        database_url=app.ctx.settings.database_url,
+        session_secret="test-secret",
+        public_base_url="http://localhost:8000",
+    )
+    assert settings.proxies_count == 0
+    settings.checkin_rate_limit = 2
+    direct_app = create_app(settings, name="PhoenixvilleDemocratsCheckinDirectTests")
+
+    @direct_app.get("/api/test-client-ip")
+    async def client_ip(request):
+        return {"client_ip": request.client_ip, "peer": request.ip}
+
+    try:
+        for forged in ("9.9.9.9", "8.8.8.8", "7.7.7.7"):
+            _request, response = await direct_app.asgi_client.get(
+                "/api/test-client-ip", headers=forwarded_for(forged)
+            )
+            assert response.status == 200
+            assert response.json["client_ip"] == response.json["peer"]
+            assert response.json["client_ip"] != forged
+
+        token = open_meeting.public_token
+        for forged in ("9.9.9.9", "8.8.8.8"):
+            _request, response = await direct_app.asgi_client.post(
+                f"/api/v1/public/meetings/{token}/checkins",
+                json={"email": "nobody@example.com"},
+                headers=forwarded_for(forged),
+            )
+            assert response.status == 404
+
+        # Rotating the forged header does not create a new bucket.
+        _request, limited = await direct_app.asgi_client.post(
+            f"/api/v1/public/meetings/{token}/checkins",
+            json={"email": "nobody@example.com"},
+            headers=forwarded_for("6.6.6.6"),
+        )
+        assert limited.status == 429
+        assert limited.json["message"] == "Please wait a minute and try again"
+    finally:
+        await direct_app.ctx.db.close()
 
 
 @pytest.mark.asyncio

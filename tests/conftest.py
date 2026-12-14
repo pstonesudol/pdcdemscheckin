@@ -17,6 +17,8 @@ def app(tmp_path_factory: pytest.TempPathFactory):
         database_url=f"sqlite+aiosqlite:///{database_path}",
         session_secret="test-secret",
         public_base_url="http://localhost:8000",
+        # Model Render's deployment, where one trusted proxy appends X-Forwarded-For.
+        proxies_count=1,
     )
     return create_app(settings, name="PhoenixvilleDemocratsCheckinTests")
 
