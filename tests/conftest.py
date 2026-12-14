@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import pytest
 import pytest_asyncio
 
+from pdcdemscheckin import public
 from pdcdemscheckin.app import create_app
 from pdcdemscheckin.auth import hash_password
 from pdcdemscheckin.models import Base, Meeting, MeetingStatus, Organizer, OrganizerRole
@@ -23,11 +24,16 @@ def app(tmp_path_factory: pytest.TempPathFactory):
 @pytest_asyncio.fixture(autouse=True)
 async def clean_database(app):
     app.ctx.login_attempts.clear()
+    public._attempts.clear()
     app.asgi_client.cookies.clear()
     async with app.ctx.db.engine.begin() as connection:
         await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
     yield
+
+
+def forwarded_for(*addresses: str) -> dict[str, str]:
+    return {"X-Forwarded-For": ", ".join(addresses)}
 
 
 @pytest_asyncio.fixture
