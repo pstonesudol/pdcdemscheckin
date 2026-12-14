@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import secrets
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 from typing import Any
 from uuid import UUID
@@ -119,14 +119,38 @@ def admin_required(owner_only: bool = False):
     return decorator
 
 
+_LOGIN_SWEEP_INTERVAL = timedelta(seconds=60)
+_last_login_sweep = datetime.min.replace(tzinfo=UTC)
+
+
 def _login_key(request: Request, email: str) -> str:
-    return hashlib.sha256(f"{request.ip}\0{email}".encode()).hexdigest()
+    return hashlib.sha256(f"{request.client_ip}\0{email}".encode()).hexdigest()
+
+
+def _sweep_stale_login_attempts(
+    login_attempts: dict[str, deque[datetime]], now: datetime, window_seconds: int
+) -> None:
+    global _last_login_sweep
+    if now - _last_login_sweep < _LOGIN_SWEEP_INTERVAL:
+        return
+    _last_login_sweep = now
+    cutoff = now.timestamp() - window_seconds
+    stale = [
+        key
+        for key, attempts in login_attempts.items()
+        if not attempts or attempts[-1].timestamp() < cutoff
+    ]
+    for key in stale:
+        del login_attempts[key]
 
 
 def _check_login_rate_limit(request: Request, email: str, settings: Settings) -> str:
     key = _login_key(request, email)
-    attempts: deque[datetime] = request.app.ctx.login_attempts[key]
     now = datetime.now(UTC)
+    _sweep_stale_login_attempts(
+        request.app.ctx.login_attempts, now, settings.login_rate_window_seconds
+    )
+    attempts: deque[datetime] = request.app.ctx.login_attempts[key]
     cutoff = now.timestamp() - settings.login_rate_window_seconds
     while attempts and attempts[0].timestamp() < cutoff:
         attempts.popleft()
