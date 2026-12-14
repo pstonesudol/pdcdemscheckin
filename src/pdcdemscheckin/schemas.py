@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -79,6 +80,13 @@ class MeetingLinkUpdate(ApiModel):
     url: str | None = Field(default=None, max_length=2048)
     icon: str | None = None
     hidden: bool | None = None
+
+    @field_validator("title", "url", "icon", "hidden", mode="before")
+    @classmethod
+    def reject_explicit_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
 
     @field_validator("url")
     @classmethod

@@ -269,6 +269,64 @@ async def test_icon_names_are_validated_and_default_to_link(app, open_meeting, o
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["title", "url", "icon", "hidden"])
+async def test_patch_link_rejects_explicit_nulls(app, open_meeting, organizer, field):
+    link = await make_link(app, open_meeting.id, title="Original", position=0)
+    response = await api(
+        app,
+        "PATCH",
+        f"/api/v1/admin/meetings/{open_meeting.id}/links/{link.id}",
+        organizer=organizer,
+        payload={field: None},
+        csrf=True,
+    )
+    assert response.status == 422
+    async with app.ctx.db.session() as db:
+        stored = await db.get(MeetingLink, link.id)
+        assert stored.title == "Original"
+        assert stored.subtitle is None
+        assert stored.url == "https://example.com/link"
+        assert stored.icon == DEFAULT_ICON
+        assert stored.hidden is False
+
+
+@pytest.mark.asyncio
+async def test_patch_link_allows_omitted_fields_and_null_subtitle(app, open_meeting, organizer):
+    link = await make_link(
+        app,
+        open_meeting.id,
+        title="Original",
+        subtitle="Original subtitle",
+        position=0,
+    )
+    response = await api(
+        app,
+        "PATCH",
+        f"/api/v1/admin/meetings/{open_meeting.id}/links/{link.id}",
+        organizer=organizer,
+        payload={"title": "Renamed"},
+        csrf=True,
+    )
+    assert response.status == 200
+    assert response.json["title"] == "Renamed"
+    assert response.json["subtitle"] == "Original subtitle"
+    assert response.json["url"] == "https://example.com/link"
+    assert response.json["icon"] == DEFAULT_ICON
+    assert response.json["hidden"] is False
+
+    response = await api(
+        app,
+        "PATCH",
+        f"/api/v1/admin/meetings/{open_meeting.id}/links/{link.id}",
+        organizer=organizer,
+        payload={"subtitle": None},
+        csrf=True,
+    )
+    assert response.status == 200
+    assert response.json["subtitle"] is None
+
+
+@pytest.mark.asyncio
 async def test_link_address_validation_through_endpoint(app, open_meeting, organizer):
     for url in (
         "ftp://example.com",
