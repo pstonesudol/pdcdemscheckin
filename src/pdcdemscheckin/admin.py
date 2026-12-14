@@ -9,23 +9,33 @@ from uuid import UUID
 import qrcode
 import qrcode.image.svg
 from sanic import Blueprint, Request
-from sanic.exceptions import InvalidUsage, NotFound
-from sanic.response import raw, text
+from sanic.exceptions import InvalidUsage, NotFound, SanicException
+from sanic.response import json, raw, text
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from .auth import admin_required
+from .links import (
+    MAX_LINKS_PER_MEETING,
+    SOCIAL_PLATFORMS,
+    build_links_page,
+    copy_links_from_latest_source,
+    find_copy_source,
+    link_json,
+)
 from .models import (
     AuditEvent,
     Checkin,
     CheckinSource,
     Meeting,
+    MeetingLink,
     MeetingStatus,
     Organizer,
     OrganizerRole,
     PasswordSetupToken,
     Profile,
+    SiteSetting,
 )
 from .onetap import OneTapError
 from .onetap import export as onetap_export
@@ -36,6 +46,9 @@ from .schemas import (
     ManualCheckin,
     ManualProfileCheckin,
     MeetingCreate,
+    MeetingLinkCreate,
+    MeetingLinksOrder,
+    MeetingLinkUpdate,
     MeetingStatusUpdate,
     MeetingUpdate,
     MergeProfiles,
@@ -43,9 +56,18 @@ from .schemas import (
     OrganizerCreate,
     OrganizerUpdate,
     ProfileUpdate,
+    SiteSettingsUpdate,
 )
 
 admin_bp = Blueprint("admin", url_prefix="/api/v1/admin")
+
+
+def admin_meeting_json(meeting: Meeting) -> dict[str, Any]:
+    return {
+        **meeting_json(meeting),
+        "links_title": meeting.links_title,
+        "links_subtitle": meeting.links_subtitle,
+    }
 
 
 def profile_json(profile: Profile) -> dict[str, Any]:
@@ -66,6 +88,20 @@ def safe_csv(value: Any) -> Any:
     if isinstance(value, str) and value[:1] in ("=", "+", "-", "@"):
         return f"'{value}"
     return value
+
+
+def site_settings_json(setting: SiteSetting | None) -> dict[str, Any]:
+    if not setting:
+        return {
+            "title": "",
+            "subtitle": "",
+            **{platform: None for platform in SOCIAL_PLATFORMS},
+        }
+    return {
+        "title": setting.title or "",
+        "subtitle": setting.subtitle or "",
+        **{platform: getattr(setting, platform) for platform in SOCIAL_PLATFORMS},
+    }
 
 
 def organizer_json(organizer: Organizer) -> dict[str, Any]:
@@ -171,7 +207,7 @@ async def dashboard(request: Request):
                 "meetings": meeting_count or 0,
             },
             "recent_meetings": [
-                {**meeting_json(item), "checkin_count": len(item.checkins)} for item in recent
+                {**admin_meeting_json(item), "checkin_count": len(item.checkins)} for item in recent
             ],
         }
 
@@ -189,7 +225,7 @@ async def list_meetings(request: Request):
         ).scalars()
         return [
             {
-                **meeting_json(item),
+                **admin_meeting_json(item),
                 "public_token": item.public_token,
                 "checkin_count": len(item.checkins),
             }
@@ -202,7 +238,7 @@ async def list_meetings(request: Request):
 async def create_meeting(request: Request):
     payload = MeetingCreate.model_validate(request.json or {})
     meeting = Meeting(
-        **payload.model_dump(),
+        **payload.model_dump(exclude={"copy_links"}),
         public_token=secrets.token_urlsafe(24),
         created_by_id=request.ctx.organizer.id,
     )
@@ -210,9 +246,25 @@ async def create_meeting(request: Request):
         db.add(meeting)
         await db.flush()
         await audit(
-            db, request, "meeting.created", "meeting", meeting.id, after=meeting_json(meeting)
+            db, request, "meeting.created", "meeting", meeting.id, after=admin_meeting_json(meeting)
         )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}, 201
+        if payload.copy_links:
+            source, copied = await copy_links_from_latest_source(db, meeting)
+            await db.flush()
+            await audit(
+                db,
+                request,
+                "link.copied",
+                "meeting",
+                meeting.id,
+                before={"link_count": 0},
+                after={
+                    "source_meeting_id": str(source.id) if source else None,
+                    "link_count": len(copied),
+                    "links": [link_json(link) for link in copied],
+                },
+            )
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}, 201
 
 
 @admin_bp.patch("/meetings/<meeting_id:uuid>")
@@ -223,7 +275,7 @@ async def update_meeting(request: Request, meeting_id: UUID):
         meeting = await db.get(Meeting, meeting_id)
         if not meeting:
             raise NotFound("Meeting not found")
-        before = meeting_json(meeting)
+        before = admin_meeting_json(meeting)
         for field, value in payload.model_dump(exclude_unset=True).items():
             setattr(meeting, field, value)
         await db.flush()
@@ -234,9 +286,9 @@ async def update_meeting(request: Request, meeting_id: UUID):
             "meeting",
             meeting.id,
             before=before,
-            after=meeting_json(meeting),
+            after=admin_meeting_json(meeting),
         )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}
 
 
 @admin_bp.patch("/meetings/<meeting_id:uuid>/status")
@@ -280,7 +332,7 @@ async def update_meeting_status(request: Request, meeting_id: UUID):
             before=before,
             after={"status": meeting.status.value},
         )
-        return {**meeting_json(meeting), "public_token": meeting.public_token}
+        return {**admin_meeting_json(meeting), "public_token": meeting.public_token}
 
 
 @admin_bp.get("/meetings/<meeting_id:uuid>/qr.svg")
@@ -317,7 +369,7 @@ async def meeting_checkins(request: Request, meeting_id: UUID):
             )
         ).all()
         return {
-            "meeting": meeting_json(meeting),
+            "meeting": admin_meeting_json(meeting),
             "checkins": [
                 {
                     "id": str(checkin.id),
@@ -975,6 +1027,244 @@ async def merge_profiles(request: Request):
             after={"target_id": str(target.id)},
         )
         return {"merged": True, "target_profile_id": str(target.id)}
+
+
+@admin_bp.get("/meetings/<meeting_id:uuid>/links")
+@admin_required()
+async def list_meeting_links(request: Request, meeting_id: UUID):
+    async with request.app.ctx.db.session() as db:
+        if not await db.get(Meeting, meeting_id):
+            raise NotFound("Meeting not found")
+        links = (
+            await db.scalars(
+                select(MeetingLink)
+                .where(MeetingLink.meeting_id == meeting_id)
+                .order_by(MeetingLink.position)
+            )
+        ).all()
+        return [link_json(link) for link in links]
+
+
+@admin_bp.post("/meetings/<meeting_id:uuid>/links")
+@admin_required()
+async def add_meeting_link(request: Request, meeting_id: UUID):
+    payload = MeetingLinkCreate.model_validate(request.json or {})
+    async with request.app.ctx.db.session() as db:
+        meeting = await db.scalar(
+            select(Meeting).where(Meeting.id == meeting_id).with_for_update()
+        )
+        if not meeting:
+            raise NotFound("Meeting not found")
+        count = await db.scalar(
+            select(func.count(MeetingLink.id)).where(MeetingLink.meeting_id == meeting_id)
+        )
+        if (count or 0) >= MAX_LINKS_PER_MEETING:
+            raise InvalidUsage("A meeting can have at most 30 links")
+        highest = await db.scalar(
+            select(func.max(MeetingLink.position)).where(MeetingLink.meeting_id == meeting_id)
+        )
+        link = MeetingLink(
+            meeting_id=meeting_id,
+            position=0 if highest is None else highest + 1,
+            title=payload.title,
+            subtitle=payload.subtitle,
+            url=payload.url,
+            icon=payload.icon,
+            hidden=payload.hidden,
+        )
+        db.add(link)
+        await db.flush()
+        await audit(
+            db, request, "link.added", "meeting_link", link.id, after=link_json(link)
+        )
+        return link_json(link), 201
+
+
+@admin_bp.put("/meetings/<meeting_id:uuid>/links/order")
+@admin_required()
+async def reorder_meeting_links(request: Request, meeting_id: UUID):
+    payload = MeetingLinksOrder.model_validate(request.json or {})
+    async with request.app.ctx.db.session() as db:
+        meeting = await db.scalar(
+            select(Meeting).where(Meeting.id == meeting_id).with_for_update()
+        )
+        if not meeting:
+            raise NotFound("Meeting not found")
+        links = (
+            await db.scalars(select(MeetingLink).where(MeetingLink.meeting_id == meeting_id))
+        ).all()
+        by_id = {link.id: link for link in links}
+        requested = payload.link_ids
+        if len(requested) != len(set(requested)):
+            raise InvalidUsage("The order must list each link exactly once")
+        foreign_ids = [link_id for link_id in requested if link_id not in by_id]
+        if foreign_ids:
+            raise InvalidUsage("The order contains a link from another meeting")
+        if set(requested) != set(by_id):
+            raise InvalidUsage("The order must include every link of this meeting")
+        before = {
+            "link_ids": [
+                str(link.id) for link in sorted(links, key=lambda item: item.position)
+            ]
+        }
+        for position, link_id in enumerate(requested):
+            by_id[link_id].position = position
+        await db.flush()
+        after = {"link_ids": [str(link_id) for link_id in requested]}
+        await audit(
+            db,
+            request,
+            "link.reordered",
+            "meeting",
+            meeting.id,
+            before=before,
+            after=after,
+        )
+        return [link_json(by_id[link_id]) for link_id in requested]
+
+
+@admin_bp.patch("/meetings/<meeting_id:uuid>/links/<link_id:uuid>")
+@admin_required()
+async def update_meeting_link(request: Request, meeting_id: UUID, link_id: UUID):
+    payload = MeetingLinkUpdate.model_validate(request.json or {})
+    changes = payload.model_dump(exclude_unset=True)
+    async with request.app.ctx.db.session() as db:
+        if not await db.get(Meeting, meeting_id):
+            raise NotFound("Meeting not found")
+        link = await db.get(MeetingLink, link_id)
+        if not link or link.meeting_id != meeting_id:
+            raise NotFound("Link not found")
+        before = link_json(link)
+        for field, value in changes.items():
+            setattr(link, field, value)
+        await db.flush()
+        await audit(
+            db,
+            request,
+            "link.changed",
+            "meeting_link",
+            link.id,
+            before=before,
+            after=link_json(link),
+        )
+        return link_json(link)
+
+
+@admin_bp.delete("/meetings/<meeting_id:uuid>/links/<link_id:uuid>")
+@admin_required()
+async def delete_meeting_link(request: Request, meeting_id: UUID, link_id: UUID):
+    async with request.app.ctx.db.session() as db:
+        if not await db.get(Meeting, meeting_id):
+            raise NotFound("Meeting not found")
+        link = await db.get(MeetingLink, link_id)
+        if not link or link.meeting_id != meeting_id:
+            raise NotFound("Link not found")
+        before = link_json(link)
+        await db.delete(link)
+        await db.flush()
+        await audit(db, request, "link.deleted", "meeting_link", link_id, before=before)
+        return {"deleted": True}
+
+
+@admin_bp.get("/meetings/<meeting_id:uuid>/links/copy-source")
+@admin_required()
+async def links_copy_source(request: Request, meeting_id: UUID):
+    async with request.app.ctx.db.session() as db:
+        if not await db.get(Meeting, meeting_id):
+            raise NotFound("Meeting not found")
+        source = await find_copy_source(db, meeting_id)
+        if not source:
+            return json(None)
+        return {**admin_meeting_json(source), "link_count": len(source.links)}
+
+
+@admin_bp.post("/meetings/<meeting_id:uuid>/links/copy")
+@admin_required()
+async def copy_meeting_links(request: Request, meeting_id: UUID):
+    async with request.app.ctx.db.session() as db:
+        meeting = await db.scalar(
+            select(Meeting).where(Meeting.id == meeting_id).with_for_update()
+        )
+        if not meeting:
+            raise NotFound("Meeting not found")
+        existing = await db.scalar(
+            select(func.count(MeetingLink.id)).where(MeetingLink.meeting_id == meeting_id)
+        )
+        if (existing or 0) > 0:
+            raise SanicException("This meeting already has links", status_code=409)
+        source, copied = await copy_links_from_latest_source(
+            db, meeting, existing_count=existing or 0
+        )
+        await db.flush()
+        after = {
+            "copied": len(copied),
+            "source_meeting_id": str(source.id) if source else None,
+            "link_count": len(copied),
+            "links": [link_json(link) for link in copied],
+        }
+        await audit(
+            db,
+            request,
+            "link.copied",
+            "meeting",
+            meeting.id,
+            before={"link_count": existing or 0},
+            after=after,
+        )
+        return after
+
+
+@admin_bp.get("/meetings/<meeting_id:uuid>/links/preview")
+@admin_required()
+async def preview_meeting_links(request: Request, meeting_id: UUID):
+    async with request.app.ctx.db.session() as db:
+        meeting = await db.scalar(
+            select(Meeting)
+            .options(selectinload(Meeting.links))
+            .where(Meeting.id == meeting_id)
+        )
+        if not meeting:
+            raise NotFound("Meeting not found")
+        setting = await db.get(SiteSetting, 1)
+        return json(build_links_page(meeting, setting))
+
+
+@admin_bp.get("/site-settings")
+@admin_required()
+async def get_site_settings(request: Request):
+    async with request.app.ctx.db.session() as db:
+        return site_settings_json(await db.get(SiteSetting, 1))
+
+
+@admin_bp.put("/site-settings")
+@admin_required()
+async def update_site_settings(request: Request):
+    payload = SiteSettingsUpdate.model_validate(request.json or {})
+    changes = payload.model_dump(exclude_unset=True)
+    async with request.app.ctx.db.session() as db:
+        setting = await db.scalar(
+            select(SiteSetting).where(SiteSetting.id == 1).with_for_update()
+        )
+        before = site_settings_json(setting)
+        if not setting:
+            setting = SiteSetting(id=1, title="", subtitle="")
+            db.add(setting)
+        for field, value in changes.items():
+            if field in {"title", "subtitle"}:
+                value = value or ""
+            setattr(setting, field, value)
+        await db.flush()
+        after = site_settings_json(setting)
+        await audit(
+            db,
+            request,
+            "site_settings.changed",
+            "site_settings",
+            "singleton",
+            before=before,
+            after=after,
+        )
+        return after
 
 
 @admin_bp.get("/meetings/<meeting_id:uuid>/export.csv")
