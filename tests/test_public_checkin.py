@@ -47,6 +47,8 @@ async def test_new_profile_then_returning_checkin_is_idempotent(app, open_meetin
         "phone": "6105551212",
         "committee_person": False,
         "already_checked_in": True,
+        "links_page": None,
+        "links_code": None,
     }
 
     _request, duplicate = await app.asgi_client.post(

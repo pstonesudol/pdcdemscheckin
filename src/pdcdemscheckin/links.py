@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from email_validator import EmailNotValidError, validate_email
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -17,6 +18,7 @@ from .models import (
     MeetingStatus,
     SiteSetting,
 )
+from .settings import Settings
 
 SOCIAL_PLATFORMS = (
     "facebook",
@@ -29,6 +31,27 @@ SOCIAL_PLATFORMS = (
 )
 DEFAULT_LINKS_TITLE = "Meeting links"
 MAX_LINKS_PER_MEETING = 30
+
+
+def _links_serializer(settings: Settings) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(settings.session_secret, salt="pdc-links-code")
+
+
+def issue_links_code(meeting: Meeting, settings: Settings) -> str:
+    return _links_serializer(settings).dumps({"meeting_id": str(meeting.id)})
+
+
+def read_links_code(token: str, settings: Settings) -> dict[str, Any] | None:
+    try:
+        payload = _links_serializer(settings).loads(token)
+    except BadSignature:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    meeting_id = payload.get("meeting_id")
+    if not isinstance(meeting_id, str) or not meeting_id:
+        return None
+    return payload
 
 
 def validate_icon(value: str) -> str:
