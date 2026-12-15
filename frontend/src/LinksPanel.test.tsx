@@ -61,6 +61,8 @@ interface FakeState {
   siteSettings: { title: string; subtitle: string };
   meeting: Meeting;
   refuseAddress?: string;
+  failToggle?: string;
+  holdReorder?: Promise<void>;
 }
 
 function setupApi(initial: Partial<FakeState> = {}) {
@@ -111,6 +113,7 @@ function setupApi(initial: Partial<FakeState> = {}) {
       return { ...link };
     }
     if (path === `/api/v1/admin/meetings/${meeting.id}/links/order` && method === "PUT") {
+      if (state.holdReorder) await state.holdReorder;
       const byId = new Map(state.links.map((link) => [link.id, link]));
       state.links = (body.link_ids as string[]).map((id, index) => ({
         ...byId.get(id)!,
@@ -144,6 +147,9 @@ function setupApi(initial: Partial<FakeState> = {}) {
     if (linkMatch) {
       const id = linkMatch[1];
       if (method === "PATCH") {
+        if (state.failToggle !== undefined && "hidden" in body) {
+          throw new ApiError(500, state.failToggle);
+        }
         if (state.refuseAddress && body.url === state.refuseAddress) {
           throw new ApiError(422, "Address must include a host");
         }
@@ -209,6 +215,10 @@ describe("normalizeAddress", () => {
     expect(normalizeAddress("https://example.com")).toBe("https://example.com");
     expect(normalizeAddress("HTTP://example.com")).toBe("HTTP://example.com");
     expect(normalizeAddress("mailto:person@example.com")).toBe("mailto:person@example.com");
+    expect(normalizeAddress("ftp://example.com/file")).toBe("ftp://example.com/file");
+    expect(normalizeAddress("tel:6105550100")).toBe("tel:6105550100");
+    expect(normalizeAddress("example.com:8080/path")).toBe("https://example.com:8080/path");
+    expect(normalizeAddress("localhost:3000")).toBe("https://localhost:3000");
   });
 });
 
@@ -307,6 +317,54 @@ describe("LinksPanel", () => {
     expect(within(rows[0]).getByText("Second")).toBeInTheDocument();
     expect(within(rows[1]).getByText("First")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Third")).toBeInTheDocument();
+  });
+
+  it("disables moves while a reorder request is pending", async () => {
+    let release: () => void = () => {};
+    const holdReorder = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setupApi({
+      links: [
+        makeLink({ id: "one", title: "First", position: 0 }),
+        makeLink({ id: "two", title: "Second", position: 1 }),
+      ],
+      holdReorder,
+    });
+    renderPanel();
+
+    const moveDown = await screen.findByRole("button", { name: "Move down First" });
+    fireEvent.click(moveDown);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Move down First" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Move up First" })).toBeDisabled();
+    });
+    const orderCalls = () =>
+      mockApi.mock.calls.filter(
+        ([path, options]) =>
+          path === `/api/v1/admin/meetings/${meeting.id}/links/order` &&
+          options?.method === "PUT",
+      );
+    expect(orderCalls()).toHaveLength(1);
+
+    release();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Move up First" })).toBeEnabled();
+    });
+    expect(orderCalls()).toHaveLength(1);
+  });
+
+  it("shows the server message when hiding a link fails", async () => {
+    setupApi({
+      links: [makeLink({ id: "one", title: "Agenda", icon: "agenda" })],
+      failToggle: "Could not update the link",
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Hide Agenda" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not update the link");
   });
 
   it("hides and shows a link", async () => {

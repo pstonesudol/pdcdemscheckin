@@ -132,8 +132,17 @@ export function formatMeetingDate(value: string): string {
   }).format(new Date(value));
 }
 
+const ADDRESS_SCHEME = /^([a-z][a-z0-9+.-]*):(.*)$/i;
+
 export function normalizeAddress(value: string): string {
   const trimmed = value.trim();
-  if (/^(https?:\/\/|mailto:)/i.test(trimmed)) return trimmed;
+  const match = trimmed.match(ADDRESS_SCHEME);
+  if (match) {
+    const [, scheme, rest] = match;
+    const isHostWithPort =
+      /^\d+(?:[/?#]|$)/.test(rest) &&
+      (scheme.includes(".") || scheme.toLowerCase() === "localhost");
+    if (!isHostWithPort) return trimmed;
+  }
   return `https://${trimmed}`;
 }

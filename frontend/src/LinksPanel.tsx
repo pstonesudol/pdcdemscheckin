@@ -262,6 +262,7 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
   });
 
   const move = (index: number, direction: -1 | 1) => {
+    if (reorder.isPending) return;
     const current = links.data ?? [];
     const target = index + direction;
     if (target < 0 || target >= current.length) return;
@@ -419,7 +420,7 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
                       variant="quiet"
                       type="button"
                       aria-label={`Move up ${link.title}`}
-                      disabled={index === 0}
+                      disabled={index === 0 || reorder.isPending}
                       onClick={() => move(index, -1)}
                     >
                       <ArrowUp size={15} />Move up
@@ -428,7 +429,7 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
                       variant="quiet"
                       type="button"
                       aria-label={`Move down ${link.title}`}
-                      disabled={index === linkCount - 1}
+                      disabled={index === linkCount - 1 || reorder.isPending}
                       onClick={() => move(index, 1)}
                     >
                       <ArrowDown size={15} />Move down
@@ -466,6 +467,11 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
               );
             })}
           </ol>
+        )}
+        {toggleHidden.isError && (
+          <div className="form-error" role="alert">
+            {toggleHidden.error.message}
+          </div>
         )}
         {remove.isError && (
           <div className="form-error" role="alert">
