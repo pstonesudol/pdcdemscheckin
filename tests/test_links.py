@@ -648,6 +648,58 @@ async def test_copy_without_source_and_copy_source_none(app, open_meeting, organ
 
 
 @pytest.mark.asyncio
+async def test_copy_source_endpoint_without_meeting_id(app, organizer):
+    response = await api(
+        app,
+        "GET",
+        "/api/v1/admin/links/copy-source",
+        organizer=organizer,
+    )
+    assert response.status == 200
+    assert response.json is None
+
+    draft = await make_meeting(
+        app,
+        title="Draft source",
+        starts_at=datetime(2026, 12, 1, 23, 0, tzinfo=UTC),
+        status=MeetingStatus.draft,
+    )
+    await make_link(app, draft.id, title="Draft link")
+    response = await api(
+        app,
+        "GET",
+        "/api/v1/admin/links/copy-source",
+        organizer=organizer,
+    )
+    assert response.status == 200
+    assert response.json is None
+
+    older = await make_meeting(
+        app,
+        title="Older meeting",
+        starts_at=datetime(2026, 9, 1, 23, 0, tzinfo=UTC),
+    )
+    await make_link(app, older.id, title="Older link")
+    latest = await make_meeting(
+        app,
+        title="Latest meeting",
+        starts_at=datetime(2026, 10, 1, 23, 0, tzinfo=UTC),
+    )
+    await make_link(app, latest.id, title="Latest link", position=0)
+    await make_link(app, latest.id, title="Second link", position=1, hidden=True)
+    response = await api(
+        app,
+        "GET",
+        "/api/v1/admin/links/copy-source",
+        organizer=organizer,
+    )
+    assert response.status == 200
+    assert response.json["id"] == str(latest.id)
+    assert response.json["title"] == "Latest meeting"
+    assert response.json["link_count"] == 2
+
+
+@pytest.mark.asyncio
 async def test_copy_source_excludes_target_meeting(app, organizer):
     target = await make_meeting(app, title="Only source", status=MeetingStatus.open)
     await make_link(app, target.id, title="Own link")
@@ -1232,6 +1284,7 @@ async def test_new_endpoints_require_session_and_csrf(app, open_meeting, organiz
         ("DELETE", f"{meeting_links}/{link.id}", None),
         ("PUT", f"{meeting_links}/order", {"link_ids": [str(link.id)]}),
         ("GET", f"{meeting_links}/copy-source", None),
+        ("GET", "/api/v1/admin/links/copy-source", None),
         ("POST", f"{meeting_links}/copy", None),
         ("GET", f"{meeting_links}/preview", None),
         ("GET", "/api/v1/admin/site-settings", None),

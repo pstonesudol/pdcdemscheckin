@@ -1166,6 +1166,16 @@ async def delete_meeting_link(request: Request, meeting_id: UUID, link_id: UUID)
         return {"deleted": True}
 
 
+@admin_bp.get("/links/copy-source")
+@admin_required()
+async def latest_links_copy_source(request: Request):
+    async with request.app.ctx.db.session() as db:
+        source = await find_copy_source(db)
+        if not source:
+            return json(None)
+        return {**admin_meeting_json(source), "link_count": len(source.links)}
+
+
 @admin_bp.get("/meetings/<meeting_id:uuid>/links/copy-source")
 @admin_required()
 async def links_copy_source(request: Request, meeting_id: UUID):

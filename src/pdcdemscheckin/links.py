@@ -157,23 +157,27 @@ def build_links_page(meeting: Meeting, site_setting: SiteSetting | None) -> dict
     }
 
 
-async def find_copy_source(db: AsyncSession, target_meeting_id: Any) -> Meeting | None:
+async def find_copy_source(
+    db: AsyncSession, target_meeting_id: Any = None
+) -> Meeting | None:
     link_count = (
         select(func.count(MeetingLink.id))
         .where(MeetingLink.meeting_id == Meeting.id)
         .correlate(Meeting)
         .scalar_subquery()
     )
-    return await db.scalar(
+    query = (
         select(Meeting)
         .options(selectinload(Meeting.links))
         .where(
-            Meeting.id != target_meeting_id,
             Meeting.status != MeetingStatus.draft,
             link_count > 0,
         )
-        .order_by(Meeting.starts_at.desc(), Meeting.created_at.desc())
-        .limit(1)
+    )
+    if target_meeting_id is not None:
+        query = query.where(Meeting.id != target_meeting_id)
+    return await db.scalar(
+        query.order_by(Meeting.starts_at.desc(), Meeting.created_at.desc()).limit(1)
     )
 
 

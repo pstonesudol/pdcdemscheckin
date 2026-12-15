@@ -24,7 +24,7 @@ import type { LucideIcon } from "lucide-react";
 
 import type { LinksPage as LinksPageData, MeetingLink, SocialLink } from "./api";
 
-const ICONS: Record<string, LucideIcon> = {
+export const ICONS: Record<string, LucideIcon> = {
   agenda: ClipboardList,
   minutes: NotebookPen,
   calendar: CalendarDays,
@@ -41,6 +41,25 @@ const ICONS: Record<string, LucideIcon> = {
   email: Mail,
   phone: Phone,
   link: LinkIcon,
+};
+
+export const ICON_LABELS: Record<string, string> = {
+  agenda: "Agenda",
+  minutes: "Minutes",
+  calendar: "Calendar",
+  survey: "Survey",
+  "sign-up": "Sign up",
+  donate: "Donate",
+  chat: "Chat",
+  info: "Info",
+  people: "People",
+  vote: "Vote",
+  map: "Map",
+  video: "Video",
+  document: "Document",
+  email: "Email",
+  phone: "Phone",
+  link: "Link",
 };
 
 function TikTokIcon(props: SVGProps<SVGSVGElement>) {
