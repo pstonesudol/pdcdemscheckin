@@ -20,6 +20,14 @@ export interface LinksPage {
   links: MeetingLink[];
 }
 
+export interface AdminMeetingLink extends MeetingLink {
+  meeting_id: string;
+  position: number;
+  hidden: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface LookupResult {
   found: boolean;
   first_name?: string;
@@ -50,6 +58,12 @@ export interface Meeting {
   status: MeetingStatus;
   public_token?: string;
   checkin_count?: number;
+  links_title?: string | null;
+  links_subtitle?: string | null;
+}
+
+export interface CopySource extends Meeting {
+  link_count: number;
 }
 
 export interface Profile {
@@ -116,4 +130,10 @@ export function formatMeetingDate(value: string): string {
     timeStyle: "short",
     timeZone: "America/New_York",
   }).format(new Date(value));
+}
+
+export function normalizeAddress(value: string): string {
+  const trimmed = value.trim();
+  if (/^(https?:\/\/|mailto:)/i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
 }
