@@ -62,6 +62,7 @@ interface FakeState {
   meeting: Meeting;
   refuseAddress?: string;
   failToggle?: string;
+  failReorder?: string;
   holdReorder?: Promise<void>;
 }
 
@@ -114,6 +115,7 @@ function setupApi(initial: Partial<FakeState> = {}) {
     }
     if (path === `/api/v1/admin/meetings/${meeting.id}/links/order` && method === "PUT") {
       if (state.holdReorder) await state.holdReorder;
+      if (state.failReorder !== undefined) throw new ApiError(409, state.failReorder);
       const byId = new Map(state.links.map((link) => [link.id, link]));
       state.links = (body.link_ids as string[]).map((id, index) => ({
         ...byId.get(id)!,
@@ -353,6 +355,26 @@ describe("LinksPanel", () => {
       expect(screen.getByRole("button", { name: "Move up First" })).toBeEnabled();
     });
     expect(orderCalls()).toHaveLength(1);
+  });
+
+  it("shows the server message when reordering fails and clears the success announcement", async () => {
+    setupApi({
+      links: [
+        makeLink({ id: "one", title: "First", position: 0 }),
+        makeLink({ id: "two", title: "Second", position: 1 }),
+      ],
+      failReorder: "Links changed in another session. Reload and try again.",
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Move down First" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Links changed in another session. Reload and try again.");
+    expect(screen.queryByText("Link moved to position 2 of 2")).not.toBeInTheDocument();
+    await waitFor(() => {
+      const rows = screen.getAllByRole("listitem");
+      expect(within(rows[0]).getByText("First")).toBeInTheDocument();
+    });
   });
 
   it("shows the server message when hiding a link fails", async () => {

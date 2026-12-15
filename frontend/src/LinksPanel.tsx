@@ -279,6 +279,7 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
           queryClient.invalidateQueries({ queryKey: ["meeting-links-preview", meeting.id] });
         },
         onError() {
+          setAnnouncement("Could not move link. The order was not changed.");
           queryClient.invalidateQueries({ queryKey: ["meeting-links", meeting.id] });
         },
       },
@@ -467,6 +468,11 @@ export function LinksPanel({ meeting }: { meeting: Meeting }) {
               );
             })}
           </ol>
+        )}
+        {reorder.isError && (
+          <div className="form-error" role="alert">
+            {reorder.error.message}
+          </div>
         )}
         {toggleHidden.isError && (
           <div className="form-error" role="alert">
