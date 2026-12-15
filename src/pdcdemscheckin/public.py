@@ -1,3 +1,4 @@
+import hashlib
 import re
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
@@ -13,6 +14,9 @@ from .schemas import EmailLookup, ExistingCheckin, ProfileCreate
 
 public_bp = Blueprint("public", url_prefix="/api/v1/public")
 _attempts: dict[str, deque[datetime]] = defaultdict(deque)
+_RATE_WINDOW = timedelta(minutes=1)
+_SWEEP_INTERVAL = timedelta(seconds=60)
+_last_sweep = datetime.min.replace(tzinfo=UTC)
 
 
 def normalize_email(email: str) -> str:
@@ -28,15 +32,48 @@ def normalize_phone(phone: str | None) -> str | None:
     return value
 
 
-def check_rate_limit(request: Request, token: str) -> None:
-    key = f"{request.remote_addr}:{token}"
+def _rate_key(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def _sweep_stale_attempts(now: datetime) -> None:
+    global _last_sweep
+    if now - _last_sweep < _SWEEP_INTERVAL:
+        return
+    _last_sweep = now
+    stale = [
+        key
+        for key, window in _attempts.items()
+        if not window or window[-1] < now - _RATE_WINDOW
+    ]
+    for key in stale:
+        del _attempts[key]
+
+
+def _check(*, key: str, limit: int) -> None:
     now = datetime.now(UTC)
+    _sweep_stale_attempts(now)
     window = _attempts[key]
-    while window and window[0] < now - timedelta(minutes=1):
+    while window and window[0] < now - _RATE_WINDOW:
         window.popleft()
-    if len(window) >= request.app.ctx.settings.checkin_rate_limit:
+    if len(window) >= limit:
         raise SanicException("Please wait a minute and try again", status_code=429)
     window.append(now)
+
+
+def check_page_rate_limit(request: Request, token: str) -> None:
+    key = _rate_key("page", request.client_ip, token)
+    _check(key=key, limit=request.app.ctx.settings.page_rate_limit)
+
+
+def check_action_rate_limit(request: Request, token: str) -> None:
+    key = _rate_key("action", request.client_ip, token)
+    _check(key=key, limit=request.app.ctx.settings.checkin_rate_limit)
+
+
+def check_email_lookup_rate_limit(request: Request, token: str, email: str) -> None:
+    key = _rate_key("email", token, email)
+    _check(key=key, limit=request.app.ctx.settings.email_lookup_rate_limit)
 
 
 async def get_open_meeting(db, token: str) -> Meeting:
@@ -61,7 +98,7 @@ def meeting_json(meeting: Meeting) -> dict[str, Any]:
 
 @public_bp.get("/meetings/<token:str>")
 async def meeting_details(request: Request, token: str):
-    check_rate_limit(request, token)
+    check_page_rate_limit(request, token)
     async with request.app.ctx.db.session() as db:
         return meeting_json(await get_open_meeting(db, token))
 
@@ -87,8 +124,10 @@ async def active_meeting(request: Request):
 
 @public_bp.post("/meetings/<token:str>/lookup")
 async def lookup_profile(request: Request, token: str):
-    check_rate_limit(request, token)
+    check_action_rate_limit(request, token)
     payload = EmailLookup.model_validate(request.json or {})
+    email = normalize_email(str(payload.email))
+    check_email_lookup_rate_limit(request, token, email)
     async with request.app.ctx.db.session() as db:
         meeting = await get_open_meeting(db, token)
         if meeting.status != MeetingStatus.open:
@@ -96,7 +135,7 @@ async def lookup_profile(request: Request, token: str):
         profile = (
             await db.execute(
                 select(Profile).where(
-                    Profile.normalized_email == normalize_email(str(payload.email)),
+                    Profile.normalized_email == email,
                     Profile.deleted_at.is_(None),
                 )
             )
@@ -123,7 +162,7 @@ async def lookup_profile(request: Request, token: str):
 
 @public_bp.post("/meetings/<token:str>/checkins")
 async def checkin_existing(request: Request, token: str):
-    check_rate_limit(request, token)
+    check_action_rate_limit(request, token)
     payload = ExistingCheckin.model_validate(request.json or {})
     async with request.app.ctx.db.session() as db:
         meeting = await get_open_meeting(db, token)
@@ -187,7 +226,7 @@ async def checkin_existing(request: Request, token: str):
 
 @public_bp.post("/meetings/<token:str>/profiles")
 async def create_profile_and_checkin(request: Request, token: str):
-    check_rate_limit(request, token)
+    check_action_rate_limit(request, token)
     payload = ProfileCreate.model_validate(request.json or {})
     email = normalize_email(str(payload.email))
     async with request.app.ctx.db.session() as db:

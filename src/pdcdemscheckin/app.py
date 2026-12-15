@@ -21,6 +21,8 @@ def create_app(
     settings = settings or get_settings()
     app = Sanic(name)
     app.config.FALLBACK_ERROR_FORMAT = "json"
+    app.config.FORWARDED_FOR_HEADER = settings.trusted_proxy_header
+    app.config.PROXIES_COUNT = settings.proxies_count
     app.ctx.settings = settings
     app.ctx.db = Database(settings.database_url)
     app.ctx.login_attempts = defaultdict(deque)

@@ -17,7 +17,11 @@ class Settings(BaseSettings):
     frontend_dist: str = "frontend/dist"
     secure_cookies: bool = False
     session_max_age_seconds: int = 8 * 60 * 60
-    checkin_rate_limit: int = 30
+    page_rate_limit: int = 600
+    checkin_rate_limit: int = 300
+    email_lookup_rate_limit: int = 10
+    trusted_proxy_header: str = "X-Forwarded-For"
+    proxies_count: int = 0
     login_rate_limit: int = 5
     login_rate_window_seconds: int = 15 * 60
     onetap_api_key: str = ""
