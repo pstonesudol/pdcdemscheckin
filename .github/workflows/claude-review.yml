@@ -4,11 +4,6 @@ name: Claude PR review
 # authenticated with the Claude subscription OAuth token (no API key, no
 # pay-per-use billing).
 #
-# The job is off by default: set the repository variable
-# CLAUDE_REVIEW_ENABLED to `true` to turn it on. With the variable unset (or
-# any value other than `true`) the job is skipped, so a repository that copies
-# this template gets no failing check.
-#
 # Trigger is `pull_request`, never `pull_request_target`: GitHub withholds
 # secrets from fork PRs, and this workflow never checks out untrusted code with
 # elevated credentials. The job `if:` additionally skips drafts, forks and every
@@ -40,8 +35,7 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       endsWith(github.actor, '[bot]') == false &&
-      endsWith(github.event.pull_request.user.login, '[bot]') == false &&
-      vars.CLAUDE_REVIEW_ENABLED == 'true'
+      endsWith(github.event.pull_request.user.login, '[bot]') == false
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
