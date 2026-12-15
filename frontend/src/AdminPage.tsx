@@ -25,6 +25,7 @@ import {
 import {
   api,
   Checkin,
+  CopySource,
   formatMeetingDate,
   Meeting,
   MeetingStatus,
@@ -32,6 +33,7 @@ import {
   setCsrfToken,
 } from "./api";
 import { Brand, Button, CommitteePersonBadge, EmptyState, Field, StatusBadge } from "./components";
+import { LinksPanel } from "./LinksPanel";
 
 interface Me {
   id: string;
@@ -195,30 +197,9 @@ function Overview() {
 }
 
 function Meetings() {
-  const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Meeting | null>(null);
   const meetings = useQuery({ queryKey: ["meetings"], queryFn: () => api<Meeting[]>("/api/v1/admin/meetings") });
-  const create = useMutation({
-    mutationFn: (form: HTMLFormElement) => {
-      const data = new FormData(form);
-      return api<Meeting>("/api/v1/admin/meetings", {
-        method: "POST",
-        body: JSON.stringify({
-          title: data.get("title"),
-          starts_at: new Date(String(data.get("starts_at"))).toISOString(),
-          location: data.get("location") || null,
-          attendee_message: data.get("attendee_message") || null,
-        }),
-      });
-    },
-    onSuccess(meeting) {
-      queryClient.invalidateQueries({ queryKey: ["meetings"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      setCreating(false);
-      setSelected(meeting);
-    },
-  });
 
   return (
     <main className="admin-content">
@@ -239,22 +220,83 @@ function Meetings() {
       </section>
 
       {creating && (
-        <Modal title="Create a meeting" onClose={() => setCreating(false)}>
-          <form className="modal-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); create.mutate(event.currentTarget); }}>
-            <Field label="Meeting title" name="title" placeholder="August monthly meeting" required autoFocus />
-            <Field label="Date and time" name="starts_at" type="datetime-local" required />
-            <Field label="Location (optional)" name="location" placeholder="Phoenixville Recreation Center" />
-            <label className="field">
-              <span>Welcome message (optional)</span>
-              <textarea name="attendee_message" rows={3} placeholder="Thanks for joining us…" />
-            </label>
-            {create.isError && <div className="form-error">{create.error.message}</div>}
-            <div className="modal-actions"><Button variant="secondary" type="button" onClick={() => setCreating(false)}>Cancel</Button><Button busy={create.isPending}>Create meeting</Button></div>
-          </form>
-        </Modal>
+        <CreateMeetingModal
+          onClose={() => setCreating(false)}
+          onCreated={(meeting) => {
+            setCreating(false);
+            setSelected(meeting);
+          }}
+        />
       )}
       {selected && <MeetingDrawer meeting={selected} onClose={() => setSelected(null)} />}
     </main>
+  );
+}
+
+export function CreateMeetingModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (meeting: Meeting) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [copyChecked, setCopyChecked] = useState(true);
+  const copySource = useQuery({
+    queryKey: ["links-copy-source"],
+    queryFn: () => api<CopySource | null>("/api/v1/admin/links/copy-source"),
+  });
+  const create = useMutation({
+    mutationFn: (form: HTMLFormElement) => {
+      const data = new FormData(form);
+      return api<Meeting>("/api/v1/admin/meetings", {
+        method: "POST",
+        body: JSON.stringify({
+          title: data.get("title"),
+          starts_at: new Date(String(data.get("starts_at"))).toISOString(),
+          location: data.get("location") || null,
+          attendee_message: data.get("attendee_message") || null,
+          copy_links: copySource.data ? copyChecked : false,
+        }),
+      });
+    },
+    onSuccess(meeting) {
+      queryClient.invalidateQueries({ queryKey: ["meetings"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["links-copy-source"] });
+      onCreated(meeting);
+    },
+  });
+
+  return (
+    <Modal title="Create a meeting" onClose={onClose}>
+      <form className="modal-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); create.mutate(event.currentTarget); }}>
+        <Field label="Meeting title" name="title" placeholder="August monthly meeting" required autoFocus />
+        <Field label="Date and time" name="starts_at" type="datetime-local" required />
+        <Field label="Location (optional)" name="location" placeholder="Phoenixville Recreation Center" />
+        <label className="field">
+          <span>Welcome message (optional)</span>
+          <textarea name="attendee_message" rows={3} placeholder="Thanks for joining us…" />
+        </label>
+        {copySource.data && (
+          <label className="consent committee-checkbox field--full">
+            <input
+              type="checkbox"
+              name="copy_links"
+              checked={copyChecked}
+              onChange={(event) => setCopyChecked(event.target.checked)}
+            />
+            <span>
+              <strong>
+                Copy links from {copySource.data.title} ({formatMeetingDate(copySource.data.starts_at)})
+              </strong>
+            </span>
+          </label>
+        )}
+        {create.isError && <div className="form-error">{create.error.message}</div>}
+        <div className="modal-actions"><Button variant="secondary" type="button" onClick={onClose}>Cancel</Button><Button busy={create.isPending}>Create meeting</Button></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -375,6 +417,7 @@ function MeetingDrawer({ meeting, onClose }: { meeting: Meeting; onClose: () => 
           <label>Public check-in link</label>
           <div><code>{link}</code><Button variant="quiet" onClick={() => navigator.clipboard.writeText(link)}>Copy</Button></div>
         </div>
+        <LinksPanel meeting={meeting} />
         <div className="drawer__section-title"><span>Attendance</span><strong>{attendance.data?.checkins.length ?? 0}</strong></div>
         <div className="attendance-list">
           {attendance.data?.checkins.map((item) => (
