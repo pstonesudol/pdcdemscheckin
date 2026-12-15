@@ -6,10 +6,13 @@ from typing import Any
 
 from sanic import Blueprint, Request
 from sanic.exceptions import InvalidUsage, NotFound, SanicException
+from sanic.response import json
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
-from .models import Checkin, Meeting, MeetingStatus, Profile
+from .links import build_links_page, issue_links_code, read_links_code
+from .models import Checkin, Meeting, MeetingStatus, Profile, SiteSetting
 from .schemas import EmailLookup, ExistingCheckin, ProfileCreate
 
 public_bp = Blueprint("public", url_prefix="/api/v1/public")
@@ -76,6 +79,26 @@ def check_email_lookup_rate_limit(request: Request, token: str, email: str) -> N
     _check(key=key, limit=request.app.ctx.settings.email_lookup_rate_limit)
 
 
+def check_links_rate_limit(request: Request, token: str) -> None:
+    key = _rate_key("links", request.client_ip, token)
+    _check(key=key, limit=request.app.ctx.settings.page_rate_limit)
+
+
+async def links_page_and_code(db, meeting: Meeting, settings):
+    loaded = await db.scalar(
+        select(Meeting)
+        .options(selectinload(Meeting.links))
+        .where(Meeting.id == meeting.id)
+    )
+    if loaded is None:
+        return None, None
+    setting = await db.get(SiteSetting, 1)
+    links_page = build_links_page(loaded, setting)
+    if links_page is None:
+        return None, None
+    return links_page, issue_links_code(loaded, settings)
+
+
 async def get_open_meeting(db, token: str) -> Meeting:
     meeting = (
         await db.execute(select(Meeting).where(Meeting.public_token == token))
@@ -122,6 +145,32 @@ async def active_meeting(request: Request):
         }
 
 
+@public_bp.get("/meetings/<token:str>/links")
+async def public_meeting_links(request: Request, token: str):
+    check_links_rate_limit(request, token)
+    settings = request.app.ctx.settings
+    async with request.app.ctx.db.session() as db:
+        meeting = await db.scalar(
+            select(Meeting)
+            .options(selectinload(Meeting.links))
+            .where(Meeting.public_token == token)
+        )
+        if not meeting:
+            raise NotFound("Meeting not found")
+        if meeting.status == MeetingStatus.draft:
+            raise SanicException("Check-in is not open for this meeting", status_code=403)
+        if meeting.status == MeetingStatus.open:
+            code = request.headers.get("x-links-code")
+            payload = read_links_code(code, settings) if code else None
+            if not payload or payload.get("meeting_id") != str(meeting.id):
+                raise SanicException("Links code is not valid for this meeting", status_code=403)
+        setting = await db.get(SiteSetting, 1)
+        links_page = build_links_page(meeting, setting)
+        response = json(links_page or {})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
 @public_bp.post("/meetings/<token:str>/lookup")
 async def lookup_profile(request: Request, token: str):
     check_action_rate_limit(request, token)
@@ -149,7 +198,7 @@ async def lookup_profile(request: Request, token: str):
                 )
             )
         ).scalar_one_or_none()
-        return {
+        body: dict[str, Any] = {
             "found": True,
             "first_name": profile.first_name,
             "last_name": profile.last_name,
@@ -158,6 +207,17 @@ async def lookup_profile(request: Request, token: str):
             "committee_person": profile.committee_person,
             "already_checked_in": existing is not None,
         }
+        if existing is None:
+            return body
+        links_page, links_code = await links_page_and_code(
+            db, meeting, request.app.ctx.settings
+        )
+        body["links_page"] = links_page
+        body["links_code"] = links_code
+        response = json(body)
+        if links_page is not None:
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 @public_bp.post("/meetings/<token:str>/checkins")
@@ -204,6 +264,9 @@ async def checkin_existing(request: Request, token: str):
             setattr(profile, field, value)
         profile_first_name = profile.first_name
         profile_committee_person = profile.committee_person
+        links_page, links_code = await links_page_and_code(
+            db, meeting, request.app.ctx.settings
+        )
         try:
             await db.flush()
         except IntegrityError as error:
@@ -216,12 +279,19 @@ async def checkin_existing(request: Request, token: str):
         except IntegrityError:
             await db.rollback()
             created = False
-        return {
-            "checked_in": True,
-            "created": created,
-            "first_name": profile_first_name,
-            "committee_person": profile_committee_person,
-        }
+        response = json(
+            {
+                "checked_in": True,
+                "created": created,
+                "first_name": profile_first_name,
+                "committee_person": profile_committee_person,
+                "links_page": links_page,
+                "links_code": links_code,
+            }
+        )
+        if links_page is not None:
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 @public_bp.post("/meetings/<token:str>/profiles")
@@ -254,10 +324,21 @@ async def create_profile_and_checkin(request: Request, token: str):
         await db.flush()
         db.add(Checkin(meeting_id=meeting.id, profile_id=profile.id))
         await db.flush()
-        return {
-            "checked_in": True,
-            "created": True,
-            "profile_id": str(profile.id),
-            "first_name": profile.first_name,
-            "committee_person": profile.committee_person,
-        }, 201
+        links_page, links_code = await links_page_and_code(
+            db, meeting, request.app.ctx.settings
+        )
+        response = json(
+            {
+                "checked_in": True,
+                "created": True,
+                "profile_id": str(profile.id),
+                "first_name": profile.first_name,
+                "committee_person": profile.committee_person,
+                "links_page": links_page,
+                "links_code": links_code,
+            },
+            status=201,
+        )
+        if links_page is not None:
+            response.headers["Cache-Control"] = "no-store"
+        return response

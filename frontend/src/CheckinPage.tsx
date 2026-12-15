@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CalendarDays,
@@ -10,12 +10,51 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { api, formatMeetingDate, Meeting } from "./api";
+import { ApiError, api, formatMeetingDate, Meeting } from "./api";
+import type {
+  CheckinResult,
+  LinksPage as LinksPageData,
+  LookupResult,
+} from "./api";
 import { Brand, Button, CommitteePersonBadge, Field } from "./components";
+import { LinksPage } from "./LinksPage";
 
 type Step = "email" | "returning" | "update" | "new" | "done";
 
 const phoenixSparks = Array.from({ length: 16 }, (_, index) => index);
+
+function linksCodeKey(token: string): string {
+  return `pdc-links-code:${token}`;
+}
+
+function readStoredLinksCode(token: string): string | null {
+  try {
+    return window.localStorage.getItem(linksCodeKey(token)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function storeLinksCode(token: string, code: string | null | undefined): void {
+  if (!code) return;
+  try {
+    window.localStorage.setItem(linksCodeKey(token), code);
+  } catch {
+    // Storage can be blocked; the person can check in again next time.
+  }
+}
+
+function removeStoredLinksCode(token: string): void {
+  try {
+    window.localStorage.removeItem(linksCodeKey(token));
+  } catch {
+    // Storage can be blocked; nothing else to clean up.
+  }
+}
+
+function hasLinks(page: LinksPageData | null | undefined): page is LinksPageData {
+  return Boolean(page && Array.isArray(page.links) && page.links.length > 0);
+}
 
 export function CheckinPage({ token }: { token: string }) {
   const [step, setStep] = useState<Step>("email");
@@ -26,6 +65,15 @@ export function CheckinPage({ token }: { token: string }) {
   const [phone, setPhone] = useState("");
   const [alreadyCheckedIn, setAlreadyCheckedIn] = useState(false);
   const [committeePerson, setCommitteePerson] = useState(false);
+  const [linksPage, setLinksPage] = useState<LinksPageData | null>(null);
+  const [showLinksOnly, setShowLinksOnly] = useState(false);
+  const [initialCode] = useState(() => readStoredLinksCode(token));
+  const [storedCodePending, setStoredCodePending] = useState(Boolean(initialCode));
+  const [closedLinks, setClosedLinks] = useState<LinksPageData | null>(null);
+  const [closedLinksLoaded, setClosedLinksLoaded] = useState(false);
+  const storedCheckStarted = useRef(false);
+  const closedCheckStarted = useRef(false);
+  const linksTitleRef = useRef<HTMLHeadingElement>(null);
 
   const meeting = useQuery({
     queryKey: ["public-meeting", token],
@@ -33,17 +81,50 @@ export function CheckinPage({ token }: { token: string }) {
     retry: false,
   });
 
+  useEffect(() => {
+    if (meeting.data?.status !== "open" || storedCheckStarted.current) return;
+    storedCheckStarted.current = true;
+    if (!initialCode) {
+      setStoredCodePending(false);
+      return;
+    }
+    api<LinksPageData>(`/api/v1/public/meetings/${token}/links`, {
+      headers: { "X-Links-Code": initialCode },
+    })
+      .then((page) => {
+        if (hasLinks(page)) {
+          setLinksPage(page);
+          setShowLinksOnly(true);
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 403) {
+          removeStoredLinksCode(token);
+        }
+      })
+      .finally(() => setStoredCodePending(false));
+  }, [meeting.data?.status, initialCode, token]);
+
+  useEffect(() => {
+    if (meeting.data?.status !== "closed" || closedCheckStarted.current) return;
+    closedCheckStarted.current = true;
+    api<LinksPageData>(`/api/v1/public/meetings/${token}/links`)
+      .then((page) => {
+        if (hasLinks(page)) setClosedLinks(page);
+      })
+      .catch(() => setClosedLinks(null))
+      .finally(() => setClosedLinksLoaded(true));
+  }, [meeting.data?.status, token]);
+
+  useEffect(() => {
+    if (showLinksOnly && step === "email") {
+      linksTitleRef.current?.focus();
+    }
+  }, [showLinksOnly, step]);
+
   const lookup = useMutation({
     mutationFn: () =>
-      api<{
-        found: boolean;
-        first_name?: string;
-        last_name?: string;
-        email?: string;
-        phone?: string | null;
-        committee_person?: boolean;
-        already_checked_in?: boolean;
-      }>(
+      api<LookupResult>(
         `/api/v1/public/meetings/${token}/lookup`,
         { method: "POST", body: JSON.stringify({ email }) },
       ),
@@ -55,8 +136,15 @@ export function CheckinPage({ token }: { token: string }) {
         setPhone(data.phone ?? "");
         setCommitteePerson(Boolean(data.committee_person));
         setAlreadyCheckedIn(Boolean(data.already_checked_in));
+        if (data.already_checked_in) {
+          setLinksPage(hasLinks(data.links_page) ? data.links_page : null);
+          storeLinksCode(token, data.links_code);
+        } else {
+          setLinksPage(null);
+        }
         setStep(data.already_checked_in ? "done" : "returning");
       } else {
+        setLinksPage(null);
         setStep("new");
       }
     },
@@ -64,13 +152,15 @@ export function CheckinPage({ token }: { token: string }) {
 
   const returning = useMutation({
     mutationFn: (updates: Record<string, string | null> = {}) =>
-      api<{ first_name: string; committee_person: boolean }>(`/api/v1/public/meetings/${token}/checkins`, {
+      api<CheckinResult>(`/api/v1/public/meetings/${token}/checkins`, {
         method: "POST",
         body: JSON.stringify({ email, ...updates }),
       }),
     onSuccess(data) {
       setFirstName(data.first_name);
       setCommitteePerson(data.committee_person);
+      setLinksPage(hasLinks(data.links_page) ? data.links_page : null);
+      storeLinksCode(token, data.links_code);
       setStep("done");
     },
   });
@@ -78,7 +168,7 @@ export function CheckinPage({ token }: { token: string }) {
   const create = useMutation({
     mutationFn: (form: HTMLFormElement) => {
       const data = new FormData(form);
-      return api<{ first_name: string; committee_person: boolean }>(`/api/v1/public/meetings/${token}/profiles`, {
+      return api<CheckinResult>(`/api/v1/public/meetings/${token}/profiles`, {
         method: "POST",
         body: JSON.stringify({
           first_name: data.get("first_name"),
@@ -92,9 +182,24 @@ export function CheckinPage({ token }: { token: string }) {
     onSuccess(data) {
       setFirstName(data.first_name);
       setCommitteePerson(data.committee_person);
+      setLinksPage(hasLinks(data.links_page) ? data.links_page : null);
+      storeLinksCode(token, data.links_code);
       setStep("done");
     },
   });
+
+  function startOver() {
+    setStep("email");
+    setEmail("");
+    setFirstName("");
+    setLastName("");
+    setProfileEmail("");
+    setPhone("");
+    setAlreadyCheckedIn(false);
+    setCommitteePerson(false);
+    setLinksPage(null);
+    setShowLinksOnly(false);
+  }
 
   if (meeting.isLoading) return <PageShell><LoadingCard /></PageShell>;
   if (meeting.isError) {
@@ -121,19 +226,36 @@ export function CheckinPage({ token }: { token: string }) {
       </PageShell>
     );
   }
-  if (item.status !== "open") {
+  if (item.status === "draft") {
     return (
       <PageShell>
         <MeetingHeader meeting={item} />
         <NoticeCard
           icon={<Clock3 />}
-          title={item.status === "closed" ? "Check-in has closed" : "Check-in opens soon"}
-          message={
-            item.status === "closed"
-              ? "Thanks for being part of the meeting. An organizer can help with a correction."
-              : "An organizer will open this page when it’s time to check in."
-          }
+          title="Check-in opens soon"
+          message="An organizer will open this page when it’s time to check in."
         />
+      </PageShell>
+    );
+  }
+  if (item.status === "closed") {
+    return (
+      <PageShell>
+        <MeetingHeader meeting={item} />
+        {!closedLinksLoaded ? (
+          <LoadingCard />
+        ) : closedLinks ? (
+          <main className="checkin-card links-card">
+            <div className="step-label">Check-in has closed</div>
+            <LinksPage page={closedLinks} />
+          </main>
+        ) : (
+          <NoticeCard
+            icon={<Clock3 />}
+            title="Check-in has closed"
+            message="Thanks for being part of the meeting. An organizer can help with a correction."
+          />
+        )}
       </PageShell>
     );
   }
@@ -141,6 +263,16 @@ export function CheckinPage({ token }: { token: string }) {
   return (
     <PageShell>
       <MeetingHeader meeting={item} />
+      {storedCodePending ? (
+        <LoadingCard />
+      ) : showLinksOnly && linksPage ? (
+        <main className="checkin-card links-card">
+          <LinksPage page={linksPage} titleRef={linksTitleRef} />
+          <button type="button" className="text-button links-card__switch" onClick={startOver}>
+            Check in someone else
+          </button>
+        </main>
+      ) : (
       <main className="checkin-card" aria-live="polite">
         {step === "email" && (
           <>
@@ -271,19 +403,32 @@ export function CheckinPage({ token }: { token: string }) {
         )}
 
         {step === "done" && (
-          <div className="success">
-            {!alreadyCheckedIn && <PhoenixCelebration />}
-            <div className="success__ring"><Check size={38} strokeWidth={3} /></div>
-            <div className="step-label">{alreadyCheckedIn ? "Already recorded" : "You’re checked in"}</div>
-            <h1>{alreadyCheckedIn ? `You’re all set, ${firstName}.` : `Thanks for being here, ${firstName}!`} {committeePerson && <CommitteePersonBadge />}</h1>
-            <p className="lede">
-              {alreadyCheckedIn
-                ? "We already have your attendance for this meeting."
-                : "Your attendance has been recorded. You can close this page."}
-            </p>
-          </div>
+          <>
+            <div className="success">
+              {!alreadyCheckedIn && <PhoenixCelebration />}
+              <div className="success__ring"><Check size={38} strokeWidth={3} /></div>
+              <div className="step-label">{alreadyCheckedIn ? "Already recorded" : "You’re checked in"}</div>
+              <h1>{alreadyCheckedIn ? `You’re all set, ${firstName}.` : `Thanks for being here, ${firstName}!`} {committeePerson && <CommitteePersonBadge />}</h1>
+              <p className="lede">
+                {alreadyCheckedIn
+                  ? "We already have your attendance for this meeting."
+                  : linksPage
+                    ? "Your attendance has been recorded. Meeting links are below."
+                    : "Your attendance has been recorded. You can close this page."}
+              </p>
+            </div>
+            {linksPage && (
+              <div className="checkin-links">
+                <LinksPage page={linksPage} />
+                <button type="button" className="text-button checkin-links__switch" onClick={startOver}>
+                  Check in someone else
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
+      )}
     </PageShell>
   );
 }

@@ -437,6 +437,26 @@ h1, h2, h3 { letter-spacing: .015em; }
   letter-spacing: .08em;
 }
 
+.links-page { display: flex; flex-direction: column; align-items: center; gap: .85rem; width: 100%; min-width: 0; }
+.links-page__title { margin: 0; max-width: 100%; text-align: center; font-size: clamp(2rem, 8vw, 3rem); overflow-wrap: anywhere; }
+.links-page__title:focus { outline: 3px solid rgba(38,115,196,.28); outline-offset: 4px; }
+.links-page__subtitle { margin: 0 auto 1rem; max-width: 460px; color: var(--muted); line-height: 1.55; text-align: center; overflow-wrap: anywhere; }
+.links-page__social { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; margin-bottom: .4rem; }
+.social-button { width: 44px; height: 44px; display: grid; place-items: center; background: var(--navy-deep); color: white; text-decoration: none; transition: background .15s; }
+.social-button:hover { background: var(--blue); }
+.links-page__list { display: flex; flex-direction: column; gap: .75rem; width: 100%; min-width: 0; }
+.link-button { display: flex; align-items: center; gap: .9rem; width: 100%; min-width: 0; padding: .9rem 1rem; background: var(--sky); border: 2px solid transparent; color: var(--navy-deep); text-decoration: none; text-align: left; transition: background .15s, border-color .15s; }
+.link-button:hover { background: white; border-color: var(--blue); }
+.link-button__icon { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; background: var(--navy-deep); color: white; }
+.link-button__body { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.link-button__body strong { font-size: .95rem; overflow-wrap: anywhere; }
+.link-button__body span { color: var(--muted); font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
+.link-button:focus-visible, .social-button:focus-visible { outline: 3px solid rgba(38,115,196,.45); outline-offset: 3px; }
+.links-card { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.links-card .step-label { margin-bottom: 0; }
+.checkin-links { margin-top: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.links-card__switch, .checkin-links__switch { margin-top: .4rem; }
+
 .home-page, .login-page {
   position: relative;
   isolation: isolate;
@@ -573,6 +593,8 @@ h1, h2, h3 { letter-spacing: .015em; }
   .public-nav .brand__logo { width: 145px; }
   .public-content { width: calc(100% - 1.4rem); padding: .75rem 0 3rem; gap: 1.4rem; }
   .checkin-card { border-radius: 0; box-shadow: 7px 7px 0 rgba(140,214,36,.9), var(--shadow); }
+  .checkin-card.links-card { padding-left: .85rem; padding-right: .85rem; }
+  .link-button { gap: .7rem; padding: .8rem; }
   .home-page, .login-page { padding: 1rem; }
   .home-page::before, .login-page::before { height: 94px; border-bottom-width: 6px; }
   .home-page > .brand, .login-page > .brand { min-height: 62px; }

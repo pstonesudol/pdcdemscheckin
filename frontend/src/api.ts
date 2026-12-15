@@ -1,5 +1,46 @@
 export type MeetingStatus = "draft" | "open" | "closed";
 
+export interface SocialLink {
+  platform: string;
+  url: string;
+}
+
+export interface MeetingLink {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  url: string;
+  icon: string;
+}
+
+export interface LinksPage {
+  title: string;
+  subtitle: string;
+  social_links: SocialLink[];
+  links: MeetingLink[];
+}
+
+export interface LookupResult {
+  found: boolean;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  phone?: string | null;
+  committee_person?: boolean;
+  already_checked_in?: boolean;
+  links_page?: LinksPage | null;
+  links_code?: string | null;
+}
+
+export interface CheckinResult {
+  checked_in: boolean;
+  created: boolean;
+  first_name: string;
+  committee_person: boolean;
+  links_page?: LinksPage | null;
+  links_code?: string | null;
+}
+
 export interface Meeting {
   id: string;
   title: string;
