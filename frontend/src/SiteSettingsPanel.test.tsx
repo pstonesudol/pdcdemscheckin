@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,6 +29,7 @@ interface FakeState {
   siteSettings: SiteSettings;
   refuseAddress?: string;
   errorMessage?: string;
+  errorDetails?: unknown;
 }
 
 function setupApi(initial: Partial<FakeState> = {}) {
@@ -45,7 +46,17 @@ function setupApi(initial: Partial<FakeState> = {}) {
     if (path === "/api/v1/admin/site-settings" && method === "PUT") {
       const body = JSON.parse(String(options?.body)) as SiteSettings;
       if (state.refuseAddress && body.facebook === state.refuseAddress) {
-        throw new ApiError(422, state.errorMessage ?? "Address must use https");
+        throw new ApiError(
+          422,
+          state.errorMessage ?? "Please check the highlighted fields",
+          state.errorDetails ?? [
+            {
+              type: "value_error",
+              loc: ["facebook"],
+              msg: "Value error, Address must use https",
+            },
+          ],
+        );
       }
       state.siteSettings = { ...body };
       return { ...state.siteSettings };
@@ -58,13 +69,14 @@ function setupApi(initial: Partial<FakeState> = {}) {
 
 function renderPanel() {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: 0 } },
+    defaultOptions: { queries: { retry: false, staleTime: 15_000 }, mutations: { retry: 0 } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <SiteSettingsPanel />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 function findCall(method: string, path: string) {
@@ -186,10 +198,9 @@ describe("SiteSettingsPanel", () => {
     expect(state.siteSettings.facebook).toBeNull();
   });
 
-  it("shows the server message when an address is refused and keeps the form open", async () => {
+  it("shows field-specific validation details when an address is refused", async () => {
     setupApi({
       refuseAddress: "http://facebook.com/pdc",
-      errorMessage: "Address must use https",
     });
     renderPanel();
 
@@ -198,8 +209,42 @@ describe("SiteSettingsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Address must use https");
+    expect(alert).toHaveTextContent("Facebook: Address must use https");
+    expect(alert).not.toHaveTextContent("Please check the highlighted fields");
     expect(screen.getByLabelText("Facebook")).toHaveValue("http://facebook.com/pdc");
     expect(screen.getByRole("button", { name: "Save settings" })).toBeInTheDocument();
+  });
+
+  it("keeps unsaved edits when settings refetch in the background", async () => {
+    const state = setupApi({
+      siteSettings: {
+        ...emptySettings,
+        title: "Site title",
+        facebook: "https://facebook.com/pdc",
+      },
+    });
+    const { client } = renderPanel();
+
+    const title = await screen.findByLabelText("Default title");
+    await waitFor(() => {
+      expect(title).toHaveValue("Site title");
+    });
+    fireEvent.change(title, { target: { value: "My draft title" } });
+    fireEvent.change(screen.getByLabelText("Website"), {
+      target: { value: "draft.example" },
+    });
+
+    state.siteSettings = {
+      ...state.siteSettings,
+      title: "Another organizer's title",
+      facebook: "https://facebook.com/other",
+    };
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["site-settings"] });
+    });
+
+    expect(screen.getByLabelText("Default title")).toHaveValue("My draft title");
+    expect(screen.getByLabelText("Website")).toHaveValue("draft.example");
+    expect(screen.getByLabelText("Facebook")).toHaveValue("https://facebook.com/pdc");
   });
 });

@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, normalizeAddress } from "./api";
+import { ApiError, api, normalizeAddress } from "./api";
 import type { SiteSettings } from "./api";
 import { Button, Field } from "./components";
 
@@ -16,6 +16,12 @@ const SOCIAL_FIELDS = [
 ] as const;
 
 type SocialField = (typeof SOCIAL_FIELDS)[number]["key"];
+
+const FIELD_LABELS: Record<string, string> = {
+  title: "Default title",
+  subtitle: "Default subtitle",
+  ...Object.fromEntries(SOCIAL_FIELDS.map(({ key, label }) => [key, label])),
+};
 
 type SettingsForm = {
   title: string;
@@ -53,9 +59,30 @@ function normalizedAddress(value: string): string | null {
   return trimmed ? normalizeAddress(trimmed) : null;
 }
 
+function fieldLabel(location: unknown): string | null {
+  if (!Array.isArray(location)) return null;
+  const key = [...location].reverse().find((part) => typeof part === "string");
+  if (typeof key !== "string") return null;
+  return FIELD_LABELS[key] ?? key;
+}
+
+function validationMessages(error: Error): string[] {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return [];
+  return error.details.flatMap((detail) => {
+    if (!detail || typeof detail !== "object") return [];
+    const { loc, msg } = detail as { loc?: unknown; msg?: unknown };
+    if (typeof msg !== "string") return [];
+    const message = msg.replace(/^Value error,\s*/i, "");
+    const label = fieldLabel(loc);
+    return [label ? `${label}: ${message}` : message];
+  });
+}
+
 export function SiteSettingsPanel() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SettingsForm>(EMPTY_FORM);
+  const initialized = useRef(false);
+  const dirty = useRef(false);
 
   const settings = useQuery({
     queryKey: ["site-settings"],
@@ -63,7 +90,13 @@ export function SiteSettingsPanel() {
   });
 
   useEffect(() => {
-    if (settings.data) setForm(formFromSettings(settings.data));
+    if (!settings.data) return;
+    if (!initialized.current) {
+      initialized.current = true;
+      if (!dirty.current) setForm(formFromSettings(settings.data));
+      return;
+    }
+    if (!dirty.current) setForm(formFromSettings(settings.data));
   }, [settings.data]);
 
   const save = useMutation({
@@ -73,6 +106,7 @@ export function SiteSettingsPanel() {
         body: JSON.stringify(body),
       }),
     onSuccess(data, body) {
+      dirty.current = false;
       queryClient.invalidateQueries({ queryKey: ["site-settings"] });
       setForm(formFromSettings(data ?? body));
     },
@@ -94,8 +128,11 @@ export function SiteSettingsPanel() {
   };
 
   const updateField = (key: keyof SettingsForm, value: string) => {
+    dirty.current = true;
     setForm((current) => ({ ...current, [key]: value }));
   };
+
+  const saveMessages = save.isError ? validationMessages(save.error) : [];
 
   return (
     <main className="admin-content">
@@ -145,7 +182,13 @@ export function SiteSettingsPanel() {
             ))}
             {save.isError && (
               <div className="form-error" role="alert">
-                {save.error.message}
+                {saveMessages.length > 0 ? (
+                  saveMessages.map((message, index) => (
+                    <p key={`${index}-${message}`}>{message}</p>
+                  ))
+                ) : (
+                  <p>{save.error.message}</p>
+                )}
               </div>
             )}
             <Button busy={save.isPending}>Save settings</Button>
