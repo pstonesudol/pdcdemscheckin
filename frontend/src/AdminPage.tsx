@@ -15,6 +15,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   Trash2,
   UserCog,
@@ -34,6 +35,7 @@ import {
 } from "./api";
 import { Brand, Button, CommitteePersonBadge, EmptyState, Field, StatusBadge } from "./components";
 import { LinksPanel } from "./LinksPanel";
+import { SiteSettingsPanel } from "./SiteSettingsPanel";
 
 interface Me {
   id: string;
@@ -70,6 +72,7 @@ export function AdminPage() {
           {organizer.role === "owner" && (
             <a href="/admin/organizers" className={window.location.pathname === "/admin/organizers" ? "active" : ""}><UserCog />Organizers</a>
           )}
+          <a href="/admin/settings" className={window.location.pathname === "/admin/settings" ? "active" : ""}><Settings />Settings</a>
           <a href="/admin/security" className={window.location.pathname === "/admin/security" ? "active" : ""}><KeyRound />My password</a>
         </nav>
         <div className="sidebar__user">
@@ -96,6 +99,8 @@ export function AdminPage() {
           <Organizers currentId={organizer.id} />
         ) : window.location.pathname === "/admin/security" ? (
           <AccountSecurity />
+        ) : window.location.pathname === "/admin/settings" ? (
+          <SiteSettingsPanel />
         ) : window.location.pathname === "/admin/meetings" ? (
           <Meetings />
         ) : window.location.pathname === "/admin/profiles" ? (
