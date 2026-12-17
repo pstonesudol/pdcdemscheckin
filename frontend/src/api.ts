@@ -20,6 +20,18 @@ export interface LinksPage {
   links: MeetingLink[];
 }
 
+export interface SiteSettings {
+  title: string;
+  subtitle: string;
+  facebook: string | null;
+  instagram: string | null;
+  tiktok: string | null;
+  threads: string | null;
+  x: string | null;
+  bluesky: string | null;
+  website: string | null;
+}
+
 export interface AdminMeetingLink extends MeetingLink {
   meeting_id: string;
   position: number;

@@ -18,17 +18,13 @@ import type {
   CopySource,
   LinksPage as LinksPageData,
   Meeting,
+  SiteSettings,
 } from "./api";
 import { Button, Field } from "./components";
 import { ICONS, ICON_LABELS, LinksPage } from "./LinksPage";
 
 const MAX_LINKS = 30;
 const ICON_NAMES = Object.keys(ICONS);
-
-interface SiteSettings {
-  title: string;
-  subtitle: string;
-}
 
 function PanelModal({
   title,
