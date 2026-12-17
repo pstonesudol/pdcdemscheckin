@@ -30,6 +30,7 @@ interface FakeState {
   refuseAddress?: string;
   errorMessage?: string;
   errorDetails?: unknown;
+  waitForSave?: () => Promise<void>;
 }
 
 function setupApi(initial: Partial<FakeState> = {}) {
@@ -45,6 +46,7 @@ function setupApi(initial: Partial<FakeState> = {}) {
     }
     if (path === "/api/v1/admin/site-settings" && method === "PUT") {
       const body = JSON.parse(String(options?.body)) as SiteSettings;
+      if (state.waitForSave) await state.waitForSave();
       if (state.refuseAddress && body.facebook === state.refuseAddress) {
         throw new ApiError(
           422,
@@ -213,6 +215,41 @@ describe("SiteSettingsPanel", () => {
     expect(alert).not.toHaveTextContent("Please check the highlighted fields");
     expect(screen.getByLabelText("Facebook")).toHaveValue("http://facebook.com/pdc");
     expect(screen.getByRole("button", { name: "Save settings" })).toBeInTheDocument();
+  });
+
+  it("keeps edits made while a save is pending", async () => {
+    let finishSave!: () => void;
+    const pendingSave = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    setupApi({
+      siteSettings: { ...emptySettings, title: "Site title" },
+      waitForSave: () => pendingSave,
+    });
+    renderPanel();
+
+    const title = await screen.findByLabelText("Default title");
+    await waitFor(() => {
+      expect(title).toHaveValue("Site title");
+    });
+    fireEvent.change(title, { target: { value: "First title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => {
+      expect(findCall("PUT", "/api/v1/admin/site-settings")).toMatchObject({
+        title: "First title",
+      });
+    });
+
+    fireEvent.change(title, { target: { value: "Second title" } });
+    await act(async () => {
+      finishSave();
+      await pendingSave;
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
+    });
+    expect(screen.getByLabelText("Default title")).toHaveValue("Second title");
   });
 
   it("keeps unsaved edits when settings refetch in the background", async () => {

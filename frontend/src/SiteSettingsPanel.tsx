@@ -28,6 +28,11 @@ type SettingsForm = {
   subtitle: string;
 } & Record<SocialField, string>;
 
+type SaveVariables = {
+  body: SiteSettings;
+  revision: number;
+};
+
 const EMPTY_FORM: SettingsForm = {
   title: "",
   subtitle: "",
@@ -83,6 +88,7 @@ export function SiteSettingsPanel() {
   const [form, setForm] = useState<SettingsForm>(EMPTY_FORM);
   const initialized = useRef(false);
   const dirty = useRef(false);
+  const revision = useRef(0);
 
   const settings = useQuery({
     queryKey: ["site-settings"],
@@ -100,14 +106,15 @@ export function SiteSettingsPanel() {
   }, [settings.data]);
 
   const save = useMutation({
-    mutationFn: (body: SiteSettings) =>
+    mutationFn: ({ body }: SaveVariables) =>
       api<SiteSettings>("/api/v1/admin/site-settings", {
         method: "PUT",
         body: JSON.stringify(body),
       }),
-    onSuccess(data, body) {
-      dirty.current = false;
+    onSuccess(data, { body, revision: submittedRevision }) {
       queryClient.invalidateQueries({ queryKey: ["site-settings"] });
+      if (revision.current !== submittedRevision) return;
+      dirty.current = false;
       setForm(formFromSettings(data ?? body));
     },
   });
@@ -115,20 +122,24 @@ export function SiteSettingsPanel() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     save.mutate({
-      title: form.title.trim(),
-      subtitle: form.subtitle.trim(),
-      facebook: normalizedAddress(form.facebook),
-      instagram: normalizedAddress(form.instagram),
-      tiktok: normalizedAddress(form.tiktok),
-      threads: normalizedAddress(form.threads),
-      x: normalizedAddress(form.x),
-      bluesky: normalizedAddress(form.bluesky),
-      website: normalizedAddress(form.website),
+      revision: revision.current,
+      body: {
+        title: form.title.trim(),
+        subtitle: form.subtitle.trim(),
+        facebook: normalizedAddress(form.facebook),
+        instagram: normalizedAddress(form.instagram),
+        tiktok: normalizedAddress(form.tiktok),
+        threads: normalizedAddress(form.threads),
+        x: normalizedAddress(form.x),
+        bluesky: normalizedAddress(form.bluesky),
+        website: normalizedAddress(form.website),
+      },
     });
   };
 
   const updateField = (key: keyof SettingsForm, value: string) => {
     dirty.current = true;
+    revision.current += 1;
     setForm((current) => ({ ...current, [key]: value }));
   };
 
