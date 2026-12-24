@@ -15,7 +15,7 @@ permissions: {}
 # checks below do the real work; this only stops runs from overlapping.
 concurrency:
   group: pr-checks-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   label:
@@ -88,13 +88,17 @@ jobs:
           if [ "$RUN_CONCLUSION" = "success" ]; then
             other="checks: failing"
             wanted="checks: passing"
-          else
+          elif [ "$RUN_CONCLUSION" = "failure" ] || [ "$RUN_CONCLUSION" = "timed_out" ]; then
             other="checks: passing"
             wanted="checks: failing"
+          else
+            echo "CI conclusion $RUN_CONCLUSION is neither success nor a failure; leaving the checks labels unchanged."
+            exit 0
           fi
 
           current="$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name] | join(",")')"
+          edit_args=(--add-label "$wanted")
           case ",$current," in
-            *",$other,"*) gh pr edit "$PR_NUMBER" --remove-label "$other" ;;
+            *",$other,"*) edit_args+=(--remove-label "$other") ;;
           esac
-          gh pr edit "$PR_NUMBER" --add-label "$wanted"
+          gh pr edit "$PR_NUMBER" "${edit_args[@]}"
