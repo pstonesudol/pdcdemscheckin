@@ -1,0 +1,59 @@
+# Path-based pull request labels, applied by .github/workflows/labeler.yml.
+# The names here must exist as labels; the workflow creates them first.
+backend:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/**"
+          - "migrations/**"
+          - "pyproject.toml"
+          - "uv.lock"
+          - "alembic.ini"
+
+frontend:
+  - changed-files:
+      - any-glob-to-any-file: "frontend/**"
+
+migrations:
+  - changed-files:
+      - any-glob-to-any-file: "migrations/**"
+
+auth:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/pdcdemscheckin/auth.py"
+          - "src/pdcdemscheckin/settings.py"
+
+checkin:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/pdcdemscheckin/public.py"
+          - "src/pdcdemscheckin/onetap.py"
+
+links:
+  - changed-files:
+      - any-glob-to-any-file: "src/pdcdemscheckin/links.py"
+
+deploy:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Dockerfile"
+          - "render.yaml"
+          - "apprunner.yaml"
+          - "docker-compose.yml"
+          - "infra/**"
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ".github/**"
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "pyproject.toml"
+          - "uv.lock"
+          - "frontend/package.json"
+          - "frontend/package-lock.json"
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file: "**/*.md"
