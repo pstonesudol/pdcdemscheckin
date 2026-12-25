@@ -66,10 +66,13 @@ export async function closeMeeting(
   csrfToken: string,
   id: string,
 ): Promise<void> {
-  await request.patch(`/api/v1/admin/meetings/${id}/status`, {
+  const response = await request.patch(`/api/v1/admin/meetings/${id}/status`, {
     headers: { "X-CSRF-Token": csrfToken },
     data: { status: "closed" },
   });
+  if (!response.ok()) {
+    throw new Error(`Closing meeting failed with status ${response.status()}`);
+  }
 }
 
 function uniqueSuffix(): string {

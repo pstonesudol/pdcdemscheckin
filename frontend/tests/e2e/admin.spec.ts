@@ -19,7 +19,7 @@ test("admin signs in and creates a meeting through the UI", async ({ page }) => 
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 
-  await expect(page.getByText("Organizer workspace")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
   await page.getByRole("link", { name: "Meetings" }).click();
   await expect(page).toHaveURL(/\/admin\/meetings$/);
