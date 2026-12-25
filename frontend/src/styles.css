@@ -670,3 +670,15 @@ h1, h2, h3 { letter-spacing: .015em; }
 @media (max-width: 600px) {
   .env-banner { padding-top: calc(.45rem + env(safe-area-inset-top)); }
 }
+
+:root[data-env-banner] .public-shell,
+:root[data-env-banner] .home-page,
+:root[data-env-banner] .login-page,
+:root[data-env-banner] .admin-shell,
+:root[data-env-banner] .admin-main,
+:root[data-env-banner] .app-loading {
+  min-height: calc(100vh - var(--env-banner-height, 0px));
+}
+:root[data-env-banner] .sidebar {
+  top: var(--env-banner-height, 0px);
+}

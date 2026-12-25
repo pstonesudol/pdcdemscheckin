@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarX2, LockKeyhole } from "lucide-react";
 
@@ -75,9 +75,36 @@ function StagingBanner() {
     staleTime: Infinity,
     retry: false,
   });
-  if (config.data?.environment !== "staging") return null;
+  const visible = config.data?.environment === "staging";
+  const bannerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const root = document.documentElement;
+    const banner = bannerRef.current;
+    if (!banner) return;
+    const update = () => {
+      const height = banner.getBoundingClientRect().height;
+      root.style.setProperty("--env-banner-height", `${height}px`);
+    };
+    root.dataset.envBanner = "true";
+    update();
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update);
+      observer.observe(banner);
+    } else {
+      window.addEventListener("resize", update);
+    }
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--env-banner-height");
+      delete root.dataset.envBanner;
+    };
+  }, [visible]);
+  if (!visible) return null;
   return (
-    <div className="env-banner" role="status">
+    <div className="env-banner" role="status" ref={bannerRef}>
       <strong>Staging</strong>
       <span>test data only</span>
     </div>
