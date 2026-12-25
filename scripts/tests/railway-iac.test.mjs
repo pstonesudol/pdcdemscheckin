@@ -11,6 +11,7 @@ for (const environment of ["staging", "production"]) {
     const database = resources.find((item) => item.type === "database");
     assert.equal(database.engine, "postgres");
     assert.equal(database.source.image, "ghcr.io/railwayapp-templates/postgres-ssl:17");
+    assert.deepEqual(database.deploy.multiRegionConfig, { iad: { numReplicas: 1 } });
   });
 
   test(`${environment}: one replica, migrations before deploy, readiness check, no trigger`, () => {
@@ -18,6 +19,8 @@ for (const environment of ["staging", "production"]) {
     assert.deepEqual(app.deploy.multiRegionConfig, { iad: { numReplicas: 1 } });
     assert.deepEqual(app.deploy.preDeployCommand, ["alembic upgrade head"]);
     assert.equal(app.deploy.healthcheckPath, "/api/ready");
+    assert.equal(app.deploy.healthcheckTimeout, 120);
+    assert.equal(app.build.builder, "DOCKERFILE");
     assert.equal(app.build.dockerfilePath, "Dockerfile");
     assert.deepEqual(app.source, { type: "github" });
   });
