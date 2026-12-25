@@ -1,0 +1,141 @@
+from datetime import UTC, datetime
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import func, select
+
+from pdcdemscheckin.app import create_app
+from pdcdemscheckin.models import Base, Checkin, Meeting, MeetingStatus
+from pdcdemscheckin.settings import Settings
+
+
+def make_forwarding_settings(database_path, **overrides) -> Settings:
+    values = {
+        "database_url": f"sqlite+aiosqlite:///{database_path}",
+        "session_secret": "test-secret",
+        "forward_to_base_url": "https://new.example.org",
+        **overrides,
+    }
+    return Settings(**values)
+
+
+def test_forwarding_is_off_by_default():
+    settings = Settings(session_secret="test-secret")
+    assert settings.forward_to_base_url == ""
+    assert settings.forwarding_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_off_leaves_requests_unchanged(app):
+    _request, response = await app.asgi_client.get("/api/v1/public/meetings/active")
+    assert response.status == 200
+    assert "location" not in response.headers
+
+
+@pytest.mark.asyncio
+async def test_meeting_link_reaches_same_path_on_new_address(tmp_path):
+    settings = make_forwarding_settings(tmp_path / "link.sqlite3")
+    forwarding_app = create_app(settings, name="ForwardingTests-link")
+    try:
+        _request, response = await forwarding_app.asgi_client.get(
+            "/m/july-meeting-token?x=1"
+        )
+        assert response.status == 307
+        assert response.headers["location"] == "https://new.example.org/m/july-meeting-token?x=1"
+        assert response.headers["cache-control"] == "no-store"
+    finally:
+        await forwarding_app.ctx.db.close()
+
+
+@pytest.mark.asyncio
+async def test_api_requests_are_forwarded(tmp_path):
+    settings = make_forwarding_settings(tmp_path / "api.sqlite3")
+    forwarding_app = create_app(settings, name="ForwardingTests-api")
+    try:
+        _request, response = await forwarding_app.asgi_client.get(
+            "/api/v1/public/meetings/july-meeting-token"
+        )
+        assert response.status == 307
+        assert response.headers["location"] == (
+            "https://new.example.org/api/v1/public/meetings/july-meeting-token"
+        )
+    finally:
+        await forwarding_app.ctx.db.close()
+
+
+@pytest.mark.asyncio
+async def test_checkin_post_saves_nothing(tmp_path):
+    settings = make_forwarding_settings(tmp_path / "checkin.sqlite3")
+    forwarding_app = create_app(settings, name="ForwardingTests-checkin")
+    try:
+        async with forwarding_app.ctx.db.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        meeting = Meeting(
+            title="July Monthly Meeting",
+            starts_at=datetime(2026, 7, 27, 23, 0, tzinfo=UTC),
+            location="Phoenixville Recreation Center",
+            status=MeetingStatus.open,
+            public_token="july-meeting-token",
+        )
+        async with forwarding_app.ctx.db.session() as db:
+            db.add(meeting)
+
+        _request, response = await forwarding_app.asgi_client.post(
+            "/api/v1/public/meetings/july-meeting-token/checkins",
+            json={"email": "someone@example.com"},
+        )
+        assert response.status == 307
+
+        async with forwarding_app.ctx.db.session() as db:
+            count = await db.scalar(select(func.count()).select_from(Checkin))
+        assert count == 0
+    finally:
+        await forwarding_app.ctx.db.close()
+
+
+@pytest.mark.asyncio
+async def test_health_and_ready_are_not_forwarded(tmp_path):
+    settings = make_forwarding_settings(tmp_path / "health.sqlite3")
+    forwarding_app = create_app(settings, name="ForwardingTests-health")
+    try:
+        async with forwarding_app.ctx.db.engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+
+        _request, health_response = await forwarding_app.asgi_client.get("/api/health")
+        assert health_response.status == 200
+        assert health_response.json == {"status": "ok"}
+
+        _request, ready_response = await forwarding_app.asgi_client.get("/api/ready")
+        assert ready_response.status == 200
+    finally:
+        await forwarding_app.ctx.db.close()
+
+
+@pytest.mark.asyncio
+async def test_trailing_slash_is_normalized(tmp_path):
+    settings = make_forwarding_settings(
+        tmp_path / "trailing.sqlite3", forward_to_base_url="https://new.example.org/"
+    )
+    forwarding_app = create_app(settings, name="ForwardingTests-trailing-slash")
+    try:
+        _request, response = await forwarding_app.asgi_client.get("/m/july-meeting-token")
+        assert response.status == 307
+        assert response.headers["location"] == "https://new.example.org/m/july-meeting-token"
+    finally:
+        await forwarding_app.ctx.db.close()
+
+
+def test_invalid_forward_targets_are_rejected():
+    base = {
+        "environment": "production",
+        "database_url": "postgresql+psycopg://pdc:secret@db.example/pdc",
+        "public_base_url": "https://checkins.example.org",
+        "session_secret": "a-unique-test-secret-that-is-long-enough",
+        "secure_cookies": True,
+    }
+    with pytest.raises(ValidationError):
+        Settings(**base, forward_to_base_url="http://new.example.org")
+    with pytest.raises(ValidationError):
+        Settings(**base, forward_to_base_url="https://checkins.example.org")
+    with pytest.raises(ValidationError):
+        Settings(**base, forward_to_base_url="new.example.org")
