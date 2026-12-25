@@ -41,6 +41,7 @@ deploy:
           - "apprunner.yaml"
           - "docker-compose.yml"
           - "infra/**"
+          - ".railway/**"
 
 ci:
   - changed-files:
@@ -53,6 +54,8 @@ dependencies:
           - "uv.lock"
           - "frontend/package.json"
           - "frontend/package-lock.json"
+          - "package.json"
+          - "package-lock.json"
 
 docs:
   - changed-files:
