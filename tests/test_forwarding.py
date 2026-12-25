@@ -5,7 +5,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from pdcdemscheckin.app import create_app
-from pdcdemscheckin.models import Base, Checkin, Meeting, MeetingStatus
+from pdcdemscheckin.models import Base, Checkin, Meeting, MeetingStatus, Profile
 from pdcdemscheckin.settings import Settings
 
 
@@ -63,22 +63,52 @@ async def test_api_requests_are_forwarded(tmp_path):
         await forwarding_app.ctx.db.close()
 
 
+async def _seed_meeting_and_matching_profile(target_app) -> None:
+    async with target_app.ctx.db.engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    meeting = Meeting(
+        title="July Monthly Meeting",
+        starts_at=datetime(2026, 7, 27, 23, 0, tzinfo=UTC),
+        location="Phoenixville Recreation Center",
+        status=MeetingStatus.open,
+        public_token="july-meeting-token",
+    )
+    profile = Profile(
+        first_name="Someone",
+        last_name="Visitor",
+        email="someone@example.com",
+        normalized_email="someone@example.com",
+        consented_at=datetime.now(UTC),
+    )
+    async with target_app.ctx.db.session() as db:
+        db.add(meeting)
+        db.add(profile)
+
+
 @pytest.mark.asyncio
 async def test_checkin_post_saves_nothing(tmp_path):
-    settings = make_forwarding_settings(tmp_path / "checkin.sqlite3")
-    forwarding_app = create_app(settings, name="ForwardingTests-checkin")
+    forwarding_app = create_app(
+        make_forwarding_settings(tmp_path / "checkin-on.sqlite3"),
+        name="ForwardingTests-checkin-on",
+    )
+    control_app = create_app(
+        make_forwarding_settings(tmp_path / "checkin-off.sqlite3", forward_to_base_url=""),
+        name="ForwardingTests-checkin-off",
+    )
     try:
-        async with forwarding_app.ctx.db.engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
-        meeting = Meeting(
-            title="July Monthly Meeting",
-            starts_at=datetime(2026, 7, 27, 23, 0, tzinfo=UTC),
-            location="Phoenixville Recreation Center",
-            status=MeetingStatus.open,
-            public_token="july-meeting-token",
+        await _seed_meeting_and_matching_profile(forwarding_app)
+        await _seed_meeting_and_matching_profile(control_app)
+
+        # Control: with forwarding off, the same request against the same seeded profile
+        # saves a check-in, so the zero count below proves forwarding is what stopped it.
+        _request, control_response = await control_app.asgi_client.post(
+            "/api/v1/public/meetings/july-meeting-token/checkins",
+            json={"email": "someone@example.com"},
         )
-        async with forwarding_app.ctx.db.session() as db:
-            db.add(meeting)
+        assert control_response.status == 200
+        async with control_app.ctx.db.session() as db:
+            control_count = await db.scalar(select(func.count()).select_from(Checkin))
+        assert control_count == 1
 
         _request, response = await forwarding_app.asgi_client.post(
             "/api/v1/public/meetings/july-meeting-token/checkins",
@@ -91,6 +121,7 @@ async def test_checkin_post_saves_nothing(tmp_path):
         assert count == 0
     finally:
         await forwarding_app.ctx.db.close()
+        await control_app.ctx.db.close()
 
 
 @pytest.mark.asyncio
