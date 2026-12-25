@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig, devices } from "@playwright/test";
+
+import { createTempDatabasePath } from "./tests/e2e/support/temp-database";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(dirname, "..");
@@ -33,6 +34,7 @@ process.env.PDC_SESSION_SECRET ||= randomBytes(24).toString("base64url");
 
 const port = process.env.E2E_PORT ?? "8137";
 const baseURL = externalBaseUrl ? parseExternalBaseUrl(externalBaseUrl) : `http://127.0.0.1:${port}`;
+const tempDatabasePath = externalBaseUrl ? undefined : createTempDatabasePath();
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -49,6 +51,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
   ],
+  globalTeardown: externalBaseUrl ? undefined : "./tests/e2e/support/global-teardown.ts",
   webServer: externalBaseUrl
     ? undefined
     : {
@@ -64,10 +67,7 @@ export default defineConfig({
         timeout: 180_000,
         env: {
           PDC_ENVIRONMENT: "development",
-          PDC_DATABASE_URL: `sqlite+aiosqlite:///${path.join(
-            os.tmpdir(),
-            `pdcdemscheckin-e2e-${process.pid}-${Date.now()}.sqlite3`,
-          )}`,
+          PDC_DATABASE_URL: `sqlite+aiosqlite:///${tempDatabasePath}`,
           PDC_PUBLIC_BASE_URL: baseURL,
           PDC_SESSION_SECRET: process.env.PDC_SESSION_SECRET as string,
           PDC_SEED_ADMIN_EMAIL: "e2e-organizer@example.com",
