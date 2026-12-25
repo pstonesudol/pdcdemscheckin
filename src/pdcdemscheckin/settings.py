@@ -1,10 +1,17 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 EnvironmentName = Literal["development", "staging", "production"]
+
+
+def _normalized_base_url_for_comparison(value: str) -> str:
+    """Strip a trailing slash and lowercase the scheme and host, for loop-guard comparisons only."""
+    parts = urlsplit(value.strip().rstrip("/"))
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, "", ""))
 
 
 class Settings(BaseSettings):
@@ -74,7 +81,9 @@ class Settings(BaseSettings):
                 errors.append("PDC_FORWARD_TO_BASE_URL must start with http:// or https://")
             elif not self.forward_to_base_url.startswith("https://"):
                 errors.append("PDC_FORWARD_TO_BASE_URL must use HTTPS outside development")
-            if self.forward_to_base_url == self.public_base_url:
+            if _normalized_base_url_for_comparison(
+                self.forward_to_base_url
+            ) == _normalized_base_url_for_comparison(self.public_base_url):
                 errors.append("PDC_FORWARD_TO_BASE_URL must differ from PDC_PUBLIC_BASE_URL")
         if errors:
             raise ValueError("; ".join(errors))

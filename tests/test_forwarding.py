@@ -139,3 +139,27 @@ def test_invalid_forward_targets_are_rejected():
         Settings(**base, forward_to_base_url="https://checkins.example.org")
     with pytest.raises(ValidationError):
         Settings(**base, forward_to_base_url="new.example.org")
+
+
+def test_loop_guard_catches_a_trailing_slash_difference():
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            database_url="postgresql+psycopg://pdc:secret@db.example/pdc",
+            public_base_url="https://checkins.example.org/",
+            session_secret="a-unique-test-secret-that-is-long-enough",
+            secure_cookies=True,
+            forward_to_base_url="https://checkins.example.org",
+        )
+
+
+def test_loop_guard_catches_a_hostname_case_difference():
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production",
+            database_url="postgresql+psycopg://pdc:secret@db.example/pdc",
+            public_base_url="https://Checkins.Example.Org",
+            session_secret="a-unique-test-secret-that-is-long-enough",
+            secure_cookies=True,
+            forward_to_base_url="https://checkins.example.org",
+        )
