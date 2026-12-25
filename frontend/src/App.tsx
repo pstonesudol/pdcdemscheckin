@@ -5,7 +5,7 @@ import { CalendarX2, LockKeyhole } from "lucide-react";
 import { AdminPage } from "./AdminPage";
 import { CheckinPage } from "./CheckinPage";
 import { SetupPasswordPage } from "./SetupPasswordPage";
-import { api, Meeting } from "./api";
+import { api, Meeting, PublicConfig } from "./api";
 import { Brand } from "./components";
 
 function ActiveMeetingLanding() {
@@ -68,18 +68,42 @@ function ActiveMeetingLanding() {
   );
 }
 
+function StagingBanner() {
+  const config = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => api<PublicConfig>("/api/v1/public/config"),
+    staleTime: Infinity,
+    retry: false,
+  });
+  if (config.data?.environment !== "staging") return null;
+  return (
+    <div className="env-banner" role="status">
+      <strong>Staging</strong>
+      <span>test data only</span>
+    </div>
+  );
+}
+
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  let page;
   if (path.startsWith("/setup-password/")) {
-    return (
+    page = (
       <SetupPasswordPage
         token={decodeURIComponent(path.slice("/setup-password/".length))}
       />
     );
+  } else if (path.startsWith("/admin")) {
+    page = <AdminPage />;
+  } else if (path.startsWith("/checkin/")) {
+    page = <CheckinPage token={decodeURIComponent(path.slice("/checkin/".length))} />;
+  } else {
+    page = <ActiveMeetingLanding />;
   }
-  if (path.startsWith("/admin")) return <AdminPage />;
-  if (path.startsWith("/checkin/")) {
-    return <CheckinPage token={decodeURIComponent(path.slice("/checkin/".length))} />;
-  }
-  return <ActiveMeetingLanding />;
+  return (
+    <>
+      <StagingBanner />
+      {page}
+    </>
+  );
 }
