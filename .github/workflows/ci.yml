@@ -57,3 +57,87 @@ jobs:
           context: .
           push: false
           tags: pdcdemscheckin:ci
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Generate a throwaway organizer login
+        shell: bash
+        run: |
+          password="$(openssl rand -base64 33 | tr -d '\n')"
+          session_secret="$(openssl rand -base64 33 | tr -d '\n')"
+          echo "::add-mask::${password}"
+          echo "::add-mask::${session_secret}"
+          {
+            echo "PDC_SEED_ADMIN_EMAIL=e2e-organizer@example.com"
+            echo "E2E_ORGANIZER_EMAIL=e2e-organizer@example.com"
+            echo "PDC_SEED_ADMIN_PASSWORD=${password}"
+            echo "E2E_ORGANIZER_PASSWORD=${password}"
+            echo "PDC_SESSION_SECRET=${session_secret}"
+          } >> "$GITHUB_ENV"
+      - name: Start the app
+        working-directory: .
+        run: docker compose up --build -d
+      - name: Wait for the app to be ready
+        working-directory: .
+        run: |
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            if curl --fail --silent --output /dev/null http://localhost:8000/api/ready; then
+              echo "The app is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "The app did not become ready at http://localhost:8000/api/ready within 2 minutes" >&2
+          exit 1
+      - name: Run the smoke suite
+        id: suite
+        env:
+          E2E_BASE_URL: http://localhost:8000
+        run: npm run test:e2e
+      - name: Check the smoke screenshots
+        if: always()
+        run: |
+          missing=0
+          for name in admin checkin landing; do
+            file="test-results/e2e/${name}.png"
+            if [ ! -f "$file" ]; then
+              if [ "${{ steps.suite.outcome }}" = "success" ]; then
+                echo "Missing expected screenshot: frontend/${file}" >&2
+                missing=1
+              else
+                echo "::warning::Screenshot frontend/${file} was not created because the suite failed"
+              fi
+            fi
+          done
+          exit "$missing"
+      - name: Upload the smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screenshots
+          path: frontend/test-results/e2e/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Print app logs on failure
+        if: failure()
+        working-directory: .
+        run: docker compose logs app
+      - name: Tear down the Compose stack
+        if: always()
+        working-directory: .
+        run: docker compose down -v
