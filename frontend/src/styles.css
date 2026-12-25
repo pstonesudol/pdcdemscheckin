@@ -651,6 +651,9 @@ h1, h2, h3 { letter-spacing: .015em; }
 }
 
 .env-banner {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -679,6 +682,7 @@ h1, h2, h3 { letter-spacing: .015em; }
 :root[data-env-banner] .app-loading {
   min-height: calc(100vh - var(--env-banner-height, 0px));
 }
-:root[data-env-banner] .sidebar {
+:root[data-env-banner] .sidebar,
+:root[data-env-banner] .admin-topbar {
   top: var(--env-banner-height, 0px);
 }
