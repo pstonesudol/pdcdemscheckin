@@ -354,6 +354,14 @@ Render waits for those checks before deploying.
 AWS App Runner remains an alternative target. See [infra/README.md](infra/README.md) for the older
 AWS architecture notes.
 
+### Forwarding the old address
+
+`PDC_FORWARD_TO_BASE_URL` puts the Render app into a forward-only mode. It is off by default, and
+an empty value changes nothing. A non-empty value must use HTTPS outside development and must
+differ from `PDC_PUBLIC_BASE_URL`. When set, every path except `/api/health` and `/api/ready`
+answers `307` to the same path on the new address, and nothing is saved on Render while the mode is
+on. Turning the setting on and shutting Render down are both out of scope for this setting alone.
+
 ## GitHub
 
 The configured remote is:
