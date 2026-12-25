@@ -41,7 +41,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: [["list"], ["html", { open: "never" }]],
+  reporter: [["list"]],
   use: {
     baseURL,
     trace: "off",
