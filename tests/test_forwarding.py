@@ -194,3 +194,22 @@ def test_loop_guard_catches_a_hostname_case_difference():
             secure_cookies=True,
             forward_to_base_url="https://checkins.example.org",
         )
+
+
+def test_development_rejects_a_value_without_a_scheme():
+    with pytest.raises(ValidationError):
+        Settings(session_secret="test-secret", forward_to_base_url="new.example.org")
+
+
+def test_development_accepts_an_http_value():
+    settings = Settings(session_secret="test-secret", forward_to_base_url="http://new.example.org")
+    assert settings.forward_to_base_url == "http://new.example.org"
+
+
+def test_development_loop_guard_rejects_a_value_equal_to_the_public_address():
+    with pytest.raises(ValidationError):
+        Settings(
+            session_secret="test-secret",
+            public_base_url="http://localhost:8000",
+            forward_to_base_url="http://localhost:8000",
+        )
