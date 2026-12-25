@@ -312,9 +312,29 @@ Render is the primary production target. The checked-in `render.yaml` Blueprint 
 The Render target URL is `https://pdcdemscheckin.onrender.com`. Wix should link its **Check In**
 menu item to that URL; the app intentionally prevents iframe embedding.
 
-Production settings are validated at startup. Production refuses to run with SQLite, HTTP, an
-insecure cookie, or a short/default session secret. Render's `postgresql://` connection string is
-automatically normalized to the Psycopg 3 SQLAlchemy driver.
+Production and staging settings are validated at startup. Staging and production refuse to run
+with SQLite, HTTP, an insecure cookie, a short or default session secret, or incomplete or weak
+seed credentials. An unrecognized `PDC_ENVIRONMENT` value is also rejected at startup. Render's
+`postgresql://` connection string is automatically normalized to the Psycopg 3 SQLAlchemy driver.
+
+### Staging
+
+One image serves both staging and production. A staging service sets:
+
+- `PDC_ENVIRONMENT=staging`
+- an HTTPS `PDC_PUBLIC_BASE_URL`
+- `PDC_SECURE_COOKIES=true`
+- a unique `PDC_SESSION_SECRET` of at least 32 characters
+- a PostgreSQL `PDC_DATABASE_URL`
+- `PDC_TRUSTED_PROXY_HEADER=X-Forwarded-For`
+- `PDC_PROXIES_COUNT=1` behind one Railway proxy hop
+
+The frontend reads `/api/v1/public/config` at runtime, so the Staging label appears only when the
+server reports the staging environment; no environment flag is baked into the build. Staging and
+development responses send `X-Robots-Tag: noindex, nofollow`, while production responses leave the
+site indexable. Staging and production both send HSTS, and staging password setup links use the
+configured HTTPS base URL. Password setup tokens are redacted from application logs; the Railway
+edge log can still see the request path.
 
 The GitHub Actions workflow runs backend lint and tests plus frontend lint and build checks.
 Render waits for those checks before deploying.
