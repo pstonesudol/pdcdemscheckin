@@ -228,6 +228,14 @@ npm run build
 npm audit --omit=dev
 ```
 
+Railway project definition:
+
+```bash
+nvm use
+npm ci
+npm run test:railway
+```
+
 Production container:
 
 ```bash
@@ -283,6 +291,10 @@ so the map does not grow without bound. Organizer sign-in (`PDC_LOGIN_RATE_LIMIT
 `PDC_LOGIN_RATE_WINDOW_SECONDS`) uses the same corrected address, keyed together with the email.
 
 ## Deployment
+
+`.railway/railway.ts` describes the Railway project for staging and production. It holds no
+variables or secrets and has created nothing yet; Render remains the live target until the
+switch.
 
 Render is the primary production target. The checked-in `render.yaml` Blueprint creates:
 

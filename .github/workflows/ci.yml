@@ -39,6 +39,12 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm audit --omit=dev
+      - name: Install the Railway definition tools
+        working-directory: .
+        run: npm ci
+      - name: Test the Railway definition
+        working-directory: .
+        run: npm run test:railway
 
   container:
     runs-on: ubuntu-latest
