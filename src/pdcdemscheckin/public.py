@@ -119,6 +119,11 @@ def meeting_json(meeting: Meeting) -> dict[str, Any]:
     }
 
 
+@public_bp.get("/config")
+async def public_config(request: Request):
+    return {"environment": request.app.ctx.settings.environment}
+
+
 @public_bp.get("/meetings/<token:str>")
 async def meeting_details(request: Request, token: str):
     check_page_rate_limit(request, token)

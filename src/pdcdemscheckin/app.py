@@ -11,6 +11,7 @@ from sqlalchemy import text
 from .admin import admin_bp
 from .auth import auth_bp
 from .db import Database
+from .logging_filters import install_log_redaction
 from .public import public_bp
 from .settings import Settings, get_settings
 
@@ -19,6 +20,7 @@ def create_app(
     settings: Settings | None = None, *, name: str = "PhoenixvilleDemocratsCheckin"
 ) -> Sanic:
     settings = settings or get_settings()
+    install_log_redaction()
     app = Sanic(name)
     app.config.FALLBACK_ERROR_FORMAT = "json"
     app.config.FORWARDED_FOR_HEADER = settings.trusted_proxy_header
@@ -47,7 +49,9 @@ def create_app(
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        if settings.environment == "production":
+        if settings.environment != "production":
+            response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        if settings.is_deployed:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"
             )
