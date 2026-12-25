@@ -260,8 +260,8 @@ npm run test:e2e
 To target an already-running app instead (for example the Docker Compose stack), set
 `E2E_BASE_URL` to a `localhost` or `127.0.0.1` address, along with `E2E_ORGANIZER_EMAIL` and
 `E2E_ORGANIZER_PASSWORD` for an organizer that already exists there. Use a disposable stack for
-external mode: opening the test meeting auto-closes any meeting already open there, and the test
-meeting and attendee it creates are left behind afterward.
+external mode: the run refuses to start its check-in test while a meeting is already open there,
+and the test meeting and attendee it creates are still left behind afterward.
 
 ```bash
 E2E_BASE_URL=http://localhost:8000 \
