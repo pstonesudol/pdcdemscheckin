@@ -360,7 +360,12 @@ AWS architecture notes.
 an empty value changes nothing. A non-empty value must use HTTPS outside development and must
 differ from `PDC_PUBLIC_BASE_URL`. When set, every path except `/api/health` and `/api/ready`
 answers `307` to the same path on the new address, and nothing is saved on Render while the mode is
-on. Turning the setting on and shutting Render down are both out of scope for this setting alone.
+on.
+
+Before turning this setting on, make sure the new address's DNS already points away from Render.
+`checkins.phoenixvilledems.org` is also listed as a Render domain in `render.yaml`; forwarding to
+it while it still resolves to Render would redirect the app to itself in an endless loop, and
+startup validation cannot catch that because it only compares configured URLs, not DNS.
 
 ## GitHub
 
