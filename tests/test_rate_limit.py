@@ -123,7 +123,15 @@ async def test_per_email_lookup_limit_applies_across_addresses(app, open_meeting
 
 
 @pytest.mark.asyncio
-async def test_action_rate_limit_triggers_on_the_301st_request(app, open_meeting):
+async def test_action_rate_limit_triggers_on_the_301st_request(
+    app, open_meeting, monkeypatch
+):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(public, "datetime", FrozenDateTime)
     token = open_meeting.public_token
     app.ctx.settings.checkin_rate_limit = 300
     for i in range(300):
