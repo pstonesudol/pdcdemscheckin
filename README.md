@@ -286,6 +286,10 @@ E2E_ORGANIZER_PASSWORD=demo2026 \
 npm run test:e2e
 ```
 
+CI runs the same suite against a fresh Docker Compose stack in the `smoke` job, with a per-run
+throwaway organizer, and uploads the three screenshots as the `smoke-screenshots` artifact for 7
+days.
+
 ## Active meeting behavior
 
 - Meetings begin in `draft`.
@@ -389,8 +393,9 @@ site indexable. Staging and production both send HSTS, and staging password setu
 configured HTTPS base URL. Password setup tokens are redacted from application logs; the Railway
 edge log can still see the request path.
 
-The GitHub Actions workflow runs backend lint and tests plus frontend lint and build checks.
-Render waits for those checks before deploying.
+The GitHub Actions workflow runs backend lint and tests, frontend lint and build checks, the
+container build, and the smoke suite against a fresh Docker Compose stack. Render waits for those
+checks before deploying.
 
 AWS App Runner remains an alternative target. See [infra/README.md](infra/README.md) for the older
 AWS architecture notes.
