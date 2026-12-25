@@ -120,7 +120,7 @@ jobs:
                 echo "Missing expected screenshot: frontend/${file}" >&2
                 missing=1
               else
-                echo "::warning::Screenshot frontend/${file} was not created because the suite failed"
+                echo "::warning::Screenshot frontend/${file} was not created because the smoke suite did not pass (failed or skipped)"
               fi
             fi
           done
