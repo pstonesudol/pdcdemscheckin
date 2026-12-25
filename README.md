@@ -228,7 +228,7 @@ npm run build
 npm audit --omit=dev
 ```
 
-Railway project definition:
+Railway project definition (run at the repository root, so the blocks work in order after the frontend block's `cd frontend`):
 
 ```bash
 nvm use
