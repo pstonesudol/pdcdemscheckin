@@ -228,6 +228,15 @@ npm run build
 npm audit --omit=dev
 ```
 
+Production container:
+
+```bash
+docker compose build --no-cache app
+docker compose up -d
+docker compose ps
+curl --fail http://127.0.0.1:8000/api/health
+```
+
 ### End-to-end tests
 
 End-to-end specs in `frontend/tests/e2e` cover check-in on an open meeting, the landing page
@@ -240,7 +249,8 @@ npx playwright install chromium
 ```
 
 Local mode builds the frontend, creates a fresh temporary SQLite database, seeds a throwaway
-organizer, and starts Sanic, all with no Docker or Vite server required:
+organizer, and starts Sanic, all with no Docker or Vite server required. Credentials and the
+session secret are generated per run and never committed, printed, or logged:
 
 ```bash
 cd frontend
@@ -249,24 +259,15 @@ npm run test:e2e
 
 To target an already-running app instead (for example the Docker Compose stack), set
 `E2E_BASE_URL` to a `localhost` or `127.0.0.1` address, along with `E2E_ORGANIZER_EMAIL` and
-`E2E_ORGANIZER_PASSWORD` for an organizer that already exists there:
+`E2E_ORGANIZER_PASSWORD` for an organizer that already exists there. Use a disposable stack for
+external mode: opening the test meeting auto-closes any meeting already open there, and the test
+meeting and attendee it creates are left behind afterward.
 
 ```bash
 E2E_BASE_URL=http://localhost:8000 \
 E2E_ORGANIZER_EMAIL=admin@pdc.test \
 E2E_ORGANIZER_PASSWORD=demo2026 \
 npm run test:e2e
-```
-
-Credentials and session secrets are generated per run and never committed, printed, or logged.
-
-Production container:
-
-```bash
-docker compose build --no-cache app
-docker compose up -d
-docker compose ps
-curl --fail http://127.0.0.1:8000/api/health
 ```
 
 ## Active meeting behavior
