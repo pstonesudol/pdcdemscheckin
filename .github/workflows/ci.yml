@@ -95,8 +95,9 @@ jobs:
       - name: Wait for the app to be ready
         working-directory: .
         run: |
-          for ((attempt = 0; attempt < 60; attempt++)); do
-            if curl --fail --silent --output /dev/null http://localhost:8000/api/ready; then
+          deadline=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if curl --fail --silent --max-time 2 --output /dev/null http://localhost:8000/api/ready; then
               echo "The app is ready"
               exit 0
             fi
