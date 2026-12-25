@@ -35,10 +35,25 @@ interface CreatedMeeting {
   public_token: string;
 }
 
+export async function assertNoOpenMeeting(request: APIRequestContext): Promise<void> {
+  const response = await request.get("/api/v1/public/meetings/active");
+  if (!response.ok()) {
+    throw new Error(`Checking for an open meeting failed with status ${response.status()}`);
+  }
+  const body = (await response.json()) as { active: boolean };
+  if (body.active) {
+    throw new Error(
+      "Refusing to run the check-in e2e spec: a meeting is already open on the target app. " +
+        "Close it before running this spec.",
+    );
+  }
+}
+
 export async function createOpenMeeting(
   request: APIRequestContext,
   csrfToken: string,
 ): Promise<CreatedMeeting> {
+  await assertNoOpenMeeting(request);
   const title = `E2E check-in meeting ${uniqueSuffix()}`;
   const created = await request.post("/api/v1/admin/meetings", {
     headers: { "X-CSRF-Token": csrfToken },

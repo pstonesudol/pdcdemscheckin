@@ -4,7 +4,7 @@ import { closeMeeting, createOpenMeeting, saveScreenshot, signInThroughApi, uniq
 
 let apiContext: APIRequestContext;
 let csrfToken: string;
-let meetingId: string;
+let meetingId: string | undefined;
 let publicToken: string;
 let meetingTitle: string;
 
@@ -18,8 +18,13 @@ test.beforeAll(async ({ baseURL }) => {
 });
 
 test.afterAll(async () => {
-  await closeMeeting(apiContext, csrfToken, meetingId);
-  await apiContext.dispose();
+  try {
+    if (meetingId) {
+      await closeMeeting(apiContext, csrfToken, meetingId);
+    }
+  } finally {
+    await apiContext.dispose();
+  }
 });
 
 test("an attendee checks in on an open meeting", async ({ page }) => {
