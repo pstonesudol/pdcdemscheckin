@@ -49,7 +49,7 @@ def create_app(
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        if settings.environment != "production":
+        if not settings.is_production:
             response.headers["X-Robots-Tag"] = "noindex, nofollow"
         if settings.is_deployed:
             response.headers["Strict-Transport-Security"] = (
