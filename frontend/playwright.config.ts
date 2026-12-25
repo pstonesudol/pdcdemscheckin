@@ -32,6 +32,10 @@ if (externalBaseUrl) {
 process.env.E2E_ORGANIZER_PASSWORD ||= randomBytes(24).toString("base64url");
 process.env.PDC_SESSION_SECRET ||= randomBytes(24).toString("base64url");
 
+// A failed test would otherwise get a snapshot of its page saved next to the results, and a
+// sign-in form that is still filled would put the organizer password in that file.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
+
 const port = process.env.E2E_PORT ?? "8137";
 const baseURL = externalBaseUrl ? parseExternalBaseUrl(externalBaseUrl) : `http://127.0.0.1:${port}`;
 const tempDatabasePath = externalBaseUrl ? undefined : createTempDatabasePath();
@@ -42,6 +46,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: [["list"]],
+  // Second guard for the password: no per-test output folder is kept. The screenshots in
+  // test-results/e2e are written by the specs themselves and are not affected.
+  preserveOutput: "never",
   use: {
     baseURL,
     trace: "off",

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { organizerCredentials, saveScreenshot } from "./support/app";
+import { saveScreenshot, signInThroughUi } from "./support/app";
 
 function nextHourLocal(): string {
   const date = new Date(Date.now() + 60 * 60 * 1000);
@@ -12,12 +12,7 @@ function nextHourLocal(): string {
 }
 
 test("admin signs in and creates a meeting through the UI", async ({ page }) => {
-  const { email, password } = organizerCredentials();
-
-  await page.goto("/admin");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInThroughUi(page);
 
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 

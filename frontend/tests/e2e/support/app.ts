@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import { expect } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 export function organizerCredentials(): { email: string; password: string } {
@@ -17,16 +18,101 @@ export function organizerCredentials(): { email: string; password: string } {
   };
 }
 
+// Playwright records the value given to fill(), type() and similar calls in step titles and
+// failure call logs, and a failed expect() or a failed test can save a snapshot of the page,
+// which includes what a filled field holds. So the organizer password is never passed to those
+// calls, every error raised while it is in play is rebuilt without it, and the sign-in form is
+// emptied before a failure can surface.
+function redact(text: string, secret: string): string {
+  return secret ? text.split(secret).join("[redacted]") : text;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function clearPasswordFields(page: Page): Promise<void> {
+  try {
+    await page.evaluate(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      for (const input of document.querySelectorAll<HTMLInputElement>('input[type="password"]')) {
+        setValue?.call(input, "");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+  } catch {
+    // A page that cannot be emptied is closed instead, so nothing can snapshot it.
+    await page.close().catch(() => undefined);
+  }
+}
+
+export async function signInThroughUi(page: Page): Promise<void> {
+  const { email, password } = organizerCredentials();
+
+  await page.goto("/admin");
+  const passwordField = page.getByLabel("Password");
+  await expect(page.getByLabel("Email"), "sign-in form: email field").toBeEditable();
+  await expect(passwordField, "sign-in form: password field").toBeEditable();
+  await page.getByLabel("Email").fill(email);
+
+  let step = "entering the password";
+  let status: number;
+  try {
+    // Sets the value the way React expects, without a Playwright call that would log it.
+    await passwordField.evaluate(
+      (input, value) => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setValue?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      password,
+      { timeout: 5_000 },
+    );
+
+    step = "submitting the form";
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/v1/auth/login",
+      { timeout: 10_000 },
+    );
+    responsePromise.catch(() => undefined);
+    await page.getByRole("button", { name: "Sign in" }).click({ timeout: 5_000 });
+
+    step = "waiting for the sign-in response";
+    status = (await responsePromise).status();
+  } catch (error) {
+    await clearPasswordFields(page);
+    throw new Error(
+      `Organizer sign-in through the UI failed while ${step}: ${redact(errorMessage(error), password)}`,
+    );
+  }
+
+  await clearPasswordFields(page);
+  if (status < 200 || status >= 300) {
+    throw new Error(`Organizer sign-in through the UI failed with status ${status}`);
+  }
+}
+
 export async function signInThroughApi(request: APIRequestContext): Promise<string> {
   const { email, password } = organizerCredentials();
-  const response = await request.post("/api/v1/auth/login", {
-    data: { email, password },
-  });
-  if (!response.ok()) {
-    throw new Error(`Sign-in failed with status ${response.status()}`);
+  let status: number;
+  let body: unknown;
+  try {
+    const response = await request.post("/api/v1/auth/login", {
+      data: { email, password },
+    });
+    status = response.status();
+    body = response.ok() ? await response.json() : undefined;
+  } catch (error) {
+    throw new Error(
+      `Organizer sign-in through the API failed: ${redact(errorMessage(error), password)}`,
+    );
   }
-  const body = (await response.json()) as { csrf_token: string };
-  return body.csrf_token;
+  if (status < 200 || status >= 300) {
+    throw new Error(`Organizer sign-in through the API failed with status ${status}`);
+  }
+  return (body as { csrf_token: string }).csrf_token;
 }
 
 interface CreatedMeeting {
