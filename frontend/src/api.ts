@@ -61,6 +61,10 @@ export interface CheckinResult {
   links_code?: string | null;
 }
 
+export interface PublicConfig {
+  environment: "development" | "staging" | "production";
+}
+
 export interface Meeting {
   id: string;
   title: string;

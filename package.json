@@ -1,0 +1,11 @@
+{
+  "name": "pdcdemscheckin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:railway": "node --test scripts/tests/railway-iac.test.mjs"
+  },
+  "devDependencies": {
+    "railway": "3.26.0"
+  }
+}

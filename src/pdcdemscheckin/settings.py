@@ -1,13 +1,23 @@
 from functools import lru_cache
+from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+EnvironmentName = Literal["development", "staging", "production"]
+
+
+def _normalized_base_url_for_comparison(value: str) -> str:
+    """Strip a trailing slash and lowercase the scheme and host, for loop-guard comparisons only."""
+    parts = urlsplit(value.strip().rstrip("/"))
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, "", ""))
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PDC_", extra="ignore")
 
-    environment: str = "development"
+    environment: EnvironmentName = "development"
     database_url: str = "sqlite+aiosqlite:///./pdcdemscheckin.db"
     public_base_url: str = "http://localhost:8000"
     session_secret: str = "development-only-change-me"
@@ -25,6 +35,7 @@ class Settings(BaseSettings):
     login_rate_limit: int = 5
     login_rate_window_seconds: int = 15 * 60
     onetap_api_key: str = ""
+    forward_to_base_url: str = ""
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -35,18 +46,39 @@ class Settings(BaseSettings):
             return value.replace("postgres://", "postgresql+psycopg://", 1)
         return value
 
+    @field_validator("forward_to_base_url", mode="before")
+    @classmethod
+    def normalize_forward_to_base_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().rstrip("/")
+        return value
+
     @model_validator(mode="after")
-    def validate_production_settings(self) -> Settings:
-        if self.environment != "production":
+    def validate_deployed_settings(self) -> Settings:
+        errors: list[str] = []
+        if self.forward_to_base_url:
+            if not self.forward_to_base_url.startswith(("http://", "https://")):
+                errors.append("PDC_FORWARD_TO_BASE_URL must start with http:// or https://")
+            elif not self.is_development and not self.forward_to_base_url.startswith(
+                "https://"
+            ):
+                errors.append("PDC_FORWARD_TO_BASE_URL must use HTTPS outside development")
+            if _normalized_base_url_for_comparison(
+                self.forward_to_base_url
+            ) == _normalized_base_url_for_comparison(self.public_base_url):
+                errors.append("PDC_FORWARD_TO_BASE_URL must differ from PDC_PUBLIC_BASE_URL")
+
+        if self.is_development:
+            if errors:
+                raise ValueError("; ".join(errors))
             return self
 
-        errors: list[str] = []
         if not self.database_url.startswith("postgresql+psycopg://"):
-            errors.append("PDC_DATABASE_URL must use PostgreSQL in production")
+            errors.append("PDC_DATABASE_URL must use PostgreSQL outside development")
         if not self.public_base_url.startswith("https://"):
-            errors.append("PDC_PUBLIC_BASE_URL must use HTTPS in production")
+            errors.append("PDC_PUBLIC_BASE_URL must use HTTPS outside development")
         if not self.secure_cookies:
-            errors.append("PDC_SECURE_COOKIES must be true in production")
+            errors.append("PDC_SECURE_COOKIES must be true outside development")
         if (
             len(self.session_secret) < 32
             or self.session_secret == "development-only-change-me"
@@ -61,6 +93,26 @@ class Settings(BaseSettings):
         if errors:
             raise ValueError("; ".join(errors))
         return self
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == "development"
+
+    @property
+    def is_staging(self) -> bool:
+        return self.environment == "staging"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def is_deployed(self) -> bool:
+        return self.environment in ("staging", "production")
+
+    @property
+    def forwarding_enabled(self) -> bool:
+        return bool(self.forward_to_base_url)
 
     @property
     def sync_database_url(self) -> str:

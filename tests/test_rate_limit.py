@@ -123,7 +123,15 @@ async def test_per_email_lookup_limit_applies_across_addresses(app, open_meeting
 
 
 @pytest.mark.asyncio
-async def test_action_rate_limit_triggers_on_the_301st_request(app, open_meeting):
+async def test_action_rate_limit_triggers_on_the_301st_request(
+    app, open_meeting, monkeypatch
+):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 12, 0, tzinfo=tz)
+
+    monkeypatch.setattr(public, "datetime", FrozenDateTime)
     token = open_meeting.public_token
     app.ctx.settings.checkin_rate_limit = 300
     for i in range(300):
@@ -237,3 +245,63 @@ async def test_stale_rate_limit_entries_are_swept(app, open_meeting):
 
     assert "stale-empty-key" not in public._attempts
     assert "stale-expired-key" not in public._attempts
+
+
+@pytest.mark.asyncio
+async def test_login_forged_leftmost_address_does_not_reset_the_bucket(app, organizer):
+    app.ctx.settings.login_rate_limit = 2
+    try:
+        for _ in range(2):
+            _request, response = await app.asgi_client.post(
+                "/api/v1/auth/login",
+                json={"email": organizer.email, "password": "wrong-password"},
+                headers=forwarded_for("9.9.9.9", "203.0.113.5"),
+            )
+            assert response.status == 401
+
+        _request, limited = await app.asgi_client.post(
+            "/api/v1/auth/login",
+            json={"email": organizer.email, "password": "wrong-password"},
+            headers=forwarded_for("9.9.9.9", "203.0.113.5"),
+        )
+        assert limited.status == 429
+
+        _request, still_limited = await app.asgi_client.post(
+            "/api/v1/auth/login",
+            json={"email": organizer.email, "password": "wrong-password"},
+            headers=forwarded_for("1.2.3.4", "203.0.113.5"),
+        )
+        assert still_limited.status == 429
+    finally:
+        app.ctx.settings.login_rate_limit = 5
+        app.ctx.login_attempts.clear()
+
+
+@pytest.mark.asyncio
+async def test_login_two_trusted_addresses_have_independent_budgets(app, organizer):
+    app.ctx.settings.login_rate_limit = 2
+    try:
+        for _ in range(2):
+            _request, response = await app.asgi_client.post(
+                "/api/v1/auth/login",
+                json={"email": organizer.email, "password": "wrong-password"},
+                headers=forwarded_for("attacker", "203.0.113.1"),
+            )
+            assert response.status == 401
+
+        _request, limited = await app.asgi_client.post(
+            "/api/v1/auth/login",
+            json={"email": organizer.email, "password": "wrong-password"},
+            headers=forwarded_for("attacker", "203.0.113.1"),
+        )
+        assert limited.status == 429
+
+        _request, other_address = await app.asgi_client.post(
+            "/api/v1/auth/login",
+            json={"email": organizer.email, "password": "wrong-password"},
+            headers=forwarded_for("attacker", "203.0.113.2"),
+        )
+        assert other_address.status == 401
+    finally:
+        app.ctx.settings.login_rate_limit = 5
+        app.ctx.login_attempts.clear()

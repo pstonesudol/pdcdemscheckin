@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from sqlalchemy import select
 
+from pdcdemscheckin.admin import setup_link_base_url
 from pdcdemscheckin.auth import hash_password, issue_session, verify_password
 from pdcdemscheckin.models import (
     AuditEvent,
@@ -14,6 +16,7 @@ from pdcdemscheckin.models import (
     OrganizerRole,
     Profile,
 )
+from pdcdemscheckin.settings import Settings
 
 CSRF_TOKEN = "test-csrf-token"
 
@@ -489,3 +492,24 @@ async def test_password_change_invalidates_existing_session(app, organizer):
         cookies=cookies,
     )
     assert stale.status == 401
+
+
+def test_setup_link_base_url_uses_request_in_development():
+    settings = Settings(session_secret="test-secret", environment="development")
+    request = SimpleNamespace(scheme="http", host="localhost:8000")
+    assert setup_link_base_url(settings, request) == "http://localhost:8000"
+
+
+@pytest.mark.parametrize(
+    "environment", ["staging", "production"]
+)
+def test_setup_link_base_url_uses_configured_base_outside_development(environment):
+    settings = Settings(
+        environment=environment,
+        database_url="postgresql+psycopg://pdc:secret@db.example/pdc",
+        public_base_url="https://checkins.example.org",
+        session_secret="a-unique-test-secret-that-is-long-enough",
+        secure_cookies=True,
+    )
+    request = SimpleNamespace(scheme="http", host="internal:8000")
+    assert setup_link_base_url(settings, request) == "https://checkins.example.org"

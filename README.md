@@ -228,6 +228,14 @@ npm run build
 npm audit --omit=dev
 ```
 
+Railway project definition (run at the repository root, so the blocks work in order after the frontend block's `cd frontend`):
+
+```bash
+nvm use
+npm ci
+npm run test:railway
+```
+
 Production container:
 
 ```bash
@@ -325,6 +333,10 @@ so the map does not grow without bound. Organizer sign-in (`PDC_LOGIN_RATE_LIMIT
 
 ## Deployment
 
+`.railway/railway.ts` describes the Railway project for staging and production. It holds no
+variables or secrets and has created nothing yet; Render remains the live target until the
+switch.
+
 Render is the primary production target. The checked-in `render.yaml` Blueprint creates:
 
 - a Starter Docker web service in Virginia;
@@ -353,15 +365,48 @@ Render is the primary production target. The checked-in `render.yaml` Blueprint 
 The Render target URL is `https://pdcdemscheckin.onrender.com`. Wix should link its **Check In**
 menu item to that URL; the app intentionally prevents iframe embedding.
 
-Production settings are validated at startup. Production refuses to run with SQLite, HTTP, an
-insecure cookie, or a short/default session secret. Render's `postgresql://` connection string is
-automatically normalized to the Psycopg 3 SQLAlchemy driver.
+Production and staging settings are validated at startup. Staging and production refuse to run
+with SQLite, HTTP, an insecure cookie, a short or default session secret, or incomplete or weak
+seed credentials. An unrecognized `PDC_ENVIRONMENT` value is also rejected at startup. Render's
+`postgresql://` connection string is automatically normalized to the Psycopg 3 SQLAlchemy driver.
+
+### Staging
+
+One image serves both staging and production. A staging service sets:
+
+- `PDC_ENVIRONMENT=staging`
+- an HTTPS `PDC_PUBLIC_BASE_URL`
+- `PDC_SECURE_COOKIES=true`
+- a unique `PDC_SESSION_SECRET` of at least 32 characters
+- a PostgreSQL `PDC_DATABASE_URL`
+- `PDC_TRUSTED_PROXY_HEADER=X-Forwarded-For`
+- `PDC_PROXIES_COUNT=1` behind one Railway proxy hop
+
+The frontend reads `/api/v1/public/config` at runtime, so the Staging label appears only when the
+server reports the staging environment; no environment flag is baked into the build. Staging and
+development responses send `X-Robots-Tag: noindex, nofollow`, while production responses leave the
+site indexable. Staging and production both send HSTS, and staging password setup links use the
+configured HTTPS base URL. Password setup tokens are redacted from application logs; the Railway
+edge log can still see the request path.
 
 The GitHub Actions workflow runs backend lint and tests plus frontend lint and build checks.
 Render waits for those checks before deploying.
 
 AWS App Runner remains an alternative target. See [infra/README.md](infra/README.md) for the older
 AWS architecture notes.
+
+### Forwarding the old address
+
+`PDC_FORWARD_TO_BASE_URL` puts the Render app into a forward-only mode. It is off by default, and
+an empty value changes nothing. A non-empty value must start with `http://` or `https://` in every
+environment, must use HTTPS outside development, and must differ from `PDC_PUBLIC_BASE_URL` in
+every environment. When set, every path except `/api/health` and `/api/ready` answers `307` to the
+same path on the new address, and nothing is saved on Render while the mode is on.
+
+Before turning this setting on, make sure the new address's DNS already points away from Render.
+`checkins.phoenixvilledems.org` is also listed as a Render domain in `render.yaml`; forwarding to
+it while it still resolves to Render would redirect the app to itself in an endless loop, and
+startup validation cannot catch that because it only compares configured URLs, not DNS.
 
 ## GitHub
 

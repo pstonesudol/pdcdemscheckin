@@ -1,11 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarX2, LockKeyhole } from "lucide-react";
 
 import { AdminPage } from "./AdminPage";
 import { CheckinPage } from "./CheckinPage";
 import { SetupPasswordPage } from "./SetupPasswordPage";
-import { api, Meeting } from "./api";
+import { api, Meeting, PublicConfig } from "./api";
 import { Brand } from "./components";
 
 function ActiveMeetingLanding() {
@@ -68,18 +68,69 @@ function ActiveMeetingLanding() {
   );
 }
 
+function StagingBanner() {
+  const config = useQuery({
+    queryKey: ["public-config"],
+    queryFn: () => api<PublicConfig>("/api/v1/public/config"),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const visible = config.data?.environment === "staging";
+  const bannerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const root = document.documentElement;
+    const banner = bannerRef.current;
+    if (!banner) return;
+    const update = () => {
+      const height = banner.getBoundingClientRect().height;
+      root.style.setProperty("--env-banner-height", `${height}px`);
+    };
+    root.dataset.envBanner = "true";
+    update();
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(update);
+      observer.observe(banner);
+    } else {
+      window.addEventListener("resize", update);
+    }
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--env-banner-height");
+      delete root.dataset.envBanner;
+    };
+  }, [visible]);
+  if (!visible) return null;
+  return (
+    <div className="env-banner" role="status" ref={bannerRef}>
+      <strong>Staging</strong>
+      <span>test data only</span>
+    </div>
+  );
+}
+
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  let page;
   if (path.startsWith("/setup-password/")) {
-    return (
+    page = (
       <SetupPasswordPage
         token={decodeURIComponent(path.slice("/setup-password/".length))}
       />
     );
+  } else if (path.startsWith("/admin")) {
+    page = <AdminPage />;
+  } else if (path.startsWith("/checkin/")) {
+    page = <CheckinPage token={decodeURIComponent(path.slice("/checkin/".length))} />;
+  } else {
+    page = <ActiveMeetingLanding />;
   }
-  if (path.startsWith("/admin")) return <AdminPage />;
-  if (path.startsWith("/checkin/")) {
-    return <CheckinPage token={decodeURIComponent(path.slice("/checkin/".length))} />;
-  }
-  return <ActiveMeetingLanding />;
+  return (
+    <>
+      <StagingBanner />
+      {page}
+    </>
+  );
 }
