@@ -119,6 +119,12 @@ def organizer_json(organizer: Organizer) -> dict[str, Any]:
     }
 
 
+def setup_link_base_url(settings, request) -> str:
+    if settings.is_development:
+        return f"{request.scheme}://{request.host}"
+    return settings.public_base_url
+
+
 async def create_setup_link(db, request: Request, organizer: Organizer) -> str:
     now = datetime.now(UTC)
     await db.execute(
@@ -138,10 +144,7 @@ async def create_setup_link(db, request: Request, organizer: Organizer) -> str:
             expires_at=now + timedelta(hours=24),
         )
     )
-    settings = request.app.ctx.settings
-    base_url = settings.public_base_url
-    if settings.environment != "production":
-        base_url = f"{request.scheme}://{request.host}"
+    base_url = setup_link_base_url(request.app.ctx.settings, request)
     return f"{base_url.rstrip('/')}/setup-password/{raw_token}"
 
 

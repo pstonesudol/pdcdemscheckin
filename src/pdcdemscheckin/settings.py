@@ -1,13 +1,16 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+EnvironmentName = Literal["development", "staging", "production"]
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PDC_", extra="ignore")
 
-    environment: str = "development"
+    environment: EnvironmentName = "development"
     database_url: str = "sqlite+aiosqlite:///./pdcdemscheckin.db"
     public_base_url: str = "http://localhost:8000"
     session_secret: str = "development-only-change-me"
@@ -36,17 +39,17 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def validate_production_settings(self) -> Settings:
-        if self.environment != "production":
+    def validate_deployed_settings(self) -> Settings:
+        if self.is_development:
             return self
 
         errors: list[str] = []
         if not self.database_url.startswith("postgresql+psycopg://"):
-            errors.append("PDC_DATABASE_URL must use PostgreSQL in production")
+            errors.append("PDC_DATABASE_URL must use PostgreSQL outside development")
         if not self.public_base_url.startswith("https://"):
-            errors.append("PDC_PUBLIC_BASE_URL must use HTTPS in production")
+            errors.append("PDC_PUBLIC_BASE_URL must use HTTPS outside development")
         if not self.secure_cookies:
-            errors.append("PDC_SECURE_COOKIES must be true in production")
+            errors.append("PDC_SECURE_COOKIES must be true outside development")
         if (
             len(self.session_secret) < 32
             or self.session_secret == "development-only-change-me"
@@ -61,6 +64,22 @@ class Settings(BaseSettings):
         if errors:
             raise ValueError("; ".join(errors))
         return self
+
+    @property
+    def is_development(self) -> bool:
+        return self.environment == "development"
+
+    @property
+    def is_staging(self) -> bool:
+        return self.environment == "staging"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def is_deployed(self) -> bool:
+        return self.environment in ("staging", "production")
 
     @property
     def sync_database_url(self) -> str:
