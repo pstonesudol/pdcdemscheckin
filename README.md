@@ -228,6 +228,38 @@ npm run build
 npm audit --omit=dev
 ```
 
+### End-to-end tests
+
+End-to-end specs in `frontend/tests/e2e` cover check-in on an open meeting, the landing page
+organizer sign-in link, and admin sign-in plus meeting creation, using Playwright with Chromium.
+Install the browser once per machine (needs network):
+
+```bash
+cd frontend
+npx playwright install chromium
+```
+
+Local mode builds the frontend, creates a fresh temporary SQLite database, seeds a throwaway
+organizer, and starts Sanic, all with no Docker or Vite server required:
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+To target an already-running app instead (for example the Docker Compose stack), set
+`E2E_BASE_URL` to a `localhost` or `127.0.0.1` address, along with `E2E_ORGANIZER_EMAIL` and
+`E2E_ORGANIZER_PASSWORD` for an organizer that already exists there:
+
+```bash
+E2E_BASE_URL=http://localhost:8000 \
+E2E_ORGANIZER_EMAIL=admin@pdc.test \
+E2E_ORGANIZER_PASSWORD=demo2026 \
+npm run test:e2e
+```
+
+Credentials and session secrets are generated per run and never committed, printed, or logged.
+
 Production container:
 
 ```bash
