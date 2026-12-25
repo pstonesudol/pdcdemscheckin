@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     login_rate_limit: int = 5
     login_rate_window_seconds: int = 15 * 60
     onetap_api_key: str = ""
+    forward_to_base_url: str = ""
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -36,6 +37,13 @@ class Settings(BaseSettings):
             return value.replace("postgresql://", "postgresql+psycopg://", 1)
         if isinstance(value, str) and value.startswith("postgres://"):
             return value.replace("postgres://", "postgresql+psycopg://", 1)
+        return value
+
+    @field_validator("forward_to_base_url", mode="before")
+    @classmethod
+    def normalize_forward_to_base_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().rstrip("/")
         return value
 
     @model_validator(mode="after")
@@ -61,6 +69,13 @@ class Settings(BaseSettings):
             )
         if self.seed_admin_password and len(self.seed_admin_password) < 12:
             errors.append("PDC_SEED_ADMIN_PASSWORD must be at least 12 characters")
+        if self.forward_to_base_url:
+            if not self.forward_to_base_url.startswith(("http://", "https://")):
+                errors.append("PDC_FORWARD_TO_BASE_URL must start with http:// or https://")
+            elif not self.forward_to_base_url.startswith("https://"):
+                errors.append("PDC_FORWARD_TO_BASE_URL must use HTTPS outside development")
+            if self.forward_to_base_url == self.public_base_url:
+                errors.append("PDC_FORWARD_TO_BASE_URL must differ from PDC_PUBLIC_BASE_URL")
         if errors:
             raise ValueError("; ".join(errors))
         return self
@@ -80,6 +95,10 @@ class Settings(BaseSettings):
     @property
     def is_deployed(self) -> bool:
         return self.environment in ("staging", "production")
+
+    @property
+    def forwarding_enabled(self) -> bool:
+        return bool(self.forward_to_base_url)
 
     @property
     def sync_database_url(self) -> str:

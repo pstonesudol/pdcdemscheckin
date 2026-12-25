@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import ValidationError
 from sanic import Request, Sanic
 from sanic.exceptions import SanicException
-from sanic.response import file, json
+from sanic.response import file, json, redirect
 from sqlalchemy import text
 
 from .admin import admin_bp
@@ -35,6 +35,24 @@ def create_app(
     @app.middleware("request")
     async def request_context(request: Request) -> None:
         request.ctx.request_id = request.headers.get("x-request-id", str(uuid.uuid4()))
+
+    @app.middleware("request")
+    async def forward_to_new_address(request: Request):
+        if not settings.forwarding_enabled:
+            return None
+        if request.path in ("/api/health", "/api/ready"):
+            return None
+        raw_url = getattr(request, "raw_url", None)
+        if raw_url:
+            suffix = raw_url.decode("utf-8")
+        else:
+            suffix = request.path
+            if request.query_string:
+                suffix = f"{suffix}?{request.query_string}"
+        target = f"{settings.forward_to_base_url}{suffix}"
+        response = redirect(target, status=307)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.middleware("response")
     async def normalize_response(request: Request, response):
