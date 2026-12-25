@@ -17,3 +17,5 @@ dist/
 build/
 *.db
 *.sqlite3
+frontend/playwright-report/
+frontend/test-results/

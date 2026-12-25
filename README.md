@@ -245,6 +245,51 @@ docker compose ps
 curl --fail http://127.0.0.1:8000/api/health
 ```
 
+### End-to-end tests
+
+End-to-end specs in `frontend/tests/e2e` cover check-in on an open meeting, the landing page
+organizer sign-in link, and admin sign-in plus meeting creation, using Playwright with Chromium.
+Install the browser once per machine (needs network):
+
+```bash
+cd frontend
+npx playwright install chromium
+```
+
+Local mode builds the frontend, creates a fresh temporary SQLite database, seeds a throwaway
+organizer, and starts Sanic, all with no Docker or Vite server required. Credentials and the
+session secret are generated per run and never committed, printed, or logged:
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+The organizer password stays out of the console output and out of every file the run writes,
+whether it passes or fails. The specs enter it without a Playwright call that would log the
+value, sign-in errors are rebuilt without it, the sign-in form is emptied before a failure is
+reported, and Playwright's page snapshot for failed tests is turned off. There is no HTML report,
+trace, video or automatic screenshot, and per-test output folders are not kept, so a failed test
+leaves only its console error. Each spec saves one screenshot of its final screen to
+`frontend/test-results/e2e/`; these are kept after a passing run.
+
+To target an already-running app instead (for example the Docker Compose stack), set
+`E2E_BASE_URL` to a `localhost` or `127.0.0.1` address, along with `E2E_ORGANIZER_EMAIL` and
+`E2E_ORGANIZER_PASSWORD` for an organizer that already exists there. Use a disposable stack for
+external mode: the run refuses to start its check-in test while a meeting is already open there,
+and the test meeting and attendee it creates are still left behind afterward.
+
+```bash
+E2E_BASE_URL=http://localhost:8000 \
+E2E_ORGANIZER_EMAIL=admin@pdc.test \
+E2E_ORGANIZER_PASSWORD=demo2026 \
+npm run test:e2e
+```
+
+CI runs the same suite against a fresh Docker Compose stack in the `smoke` job, with a per-run
+throwaway organizer, and uploads the three screenshots as the `smoke-screenshots` artifact for 7
+days.
+
 ## Active meeting behavior
 
 - Meetings begin in `draft`.
@@ -348,8 +393,9 @@ site indexable. Staging and production both send HSTS, and staging password setu
 configured HTTPS base URL. Password setup tokens are redacted from application logs; the Railway
 edge log can still see the request path.
 
-The GitHub Actions workflow runs backend lint and tests plus frontend lint and build checks.
-Render waits for those checks before deploying.
+The GitHub Actions workflow runs backend lint and tests, frontend lint and build checks, the
+container build, and the smoke suite against a fresh Docker Compose stack. Render waits for those
+checks before deploying.
 
 AWS App Runner remains an alternative target. See [infra/README.md](infra/README.md) for the older
 AWS architecture notes.
