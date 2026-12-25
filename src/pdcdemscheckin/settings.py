@@ -55,10 +55,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_deployed_settings(self) -> Settings:
+        errors: list[str] = []
+        if self.forward_to_base_url:
+            if not self.forward_to_base_url.startswith(("http://", "https://")):
+                errors.append("PDC_FORWARD_TO_BASE_URL must start with http:// or https://")
+            elif not self.is_development and not self.forward_to_base_url.startswith(
+                "https://"
+            ):
+                errors.append("PDC_FORWARD_TO_BASE_URL must use HTTPS outside development")
+            if _normalized_base_url_for_comparison(
+                self.forward_to_base_url
+            ) == _normalized_base_url_for_comparison(self.public_base_url):
+                errors.append("PDC_FORWARD_TO_BASE_URL must differ from PDC_PUBLIC_BASE_URL")
+
         if self.is_development:
+            if errors:
+                raise ValueError("; ".join(errors))
             return self
 
-        errors: list[str] = []
         if not self.database_url.startswith("postgresql+psycopg://"):
             errors.append("PDC_DATABASE_URL must use PostgreSQL outside development")
         if not self.public_base_url.startswith("https://"):
@@ -76,15 +90,6 @@ class Settings(BaseSettings):
             )
         if self.seed_admin_password and len(self.seed_admin_password) < 12:
             errors.append("PDC_SEED_ADMIN_PASSWORD must be at least 12 characters")
-        if self.forward_to_base_url:
-            if not self.forward_to_base_url.startswith(("http://", "https://")):
-                errors.append("PDC_FORWARD_TO_BASE_URL must start with http:// or https://")
-            elif not self.forward_to_base_url.startswith("https://"):
-                errors.append("PDC_FORWARD_TO_BASE_URL must use HTTPS outside development")
-            if _normalized_base_url_for_comparison(
-                self.forward_to_base_url
-            ) == _normalized_base_url_for_comparison(self.public_base_url):
-                errors.append("PDC_FORWARD_TO_BASE_URL must differ from PDC_PUBLIC_BASE_URL")
         if errors:
             raise ValueError("; ".join(errors))
         return self
