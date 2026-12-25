@@ -257,6 +257,14 @@ cd frontend
 npm run test:e2e
 ```
 
+The organizer password stays out of the console output and out of every file the run writes,
+whether it passes or fails. The specs enter it without a Playwright call that would log the
+value, sign-in errors are rebuilt without it, the sign-in form is emptied before a failure is
+reported, and Playwright's page snapshot for failed tests is turned off. There is no HTML report,
+trace, video or automatic screenshot, and per-test output folders are not kept, so a failed test
+leaves only its console error. Each spec saves one screenshot of its final screen to
+`frontend/test-results/e2e/`; these are kept after a passing run.
+
 To target an already-running app instead (for example the Docker Compose stack), set
 `E2E_BASE_URL` to a `localhost` or `127.0.0.1` address, along with `E2E_ORGANIZER_EMAIL` and
 `E2E_ORGANIZER_PASSWORD` for an organizer that already exists there. Use a disposable stack for
