@@ -114,7 +114,7 @@ jobs:
         if: always()
         run: |
           missing=0
-          for name in admin checkin landing; do
+          for name in admin checkin landing staging-label; do
             file="test-results/e2e/${name}.png"
             if [ ! -f "$file" ]; then
               if [ "${{ steps.suite.outcome }}" = "success" ]; then

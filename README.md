@@ -248,7 +248,9 @@ curl --fail http://127.0.0.1:8000/api/health
 ### End-to-end tests
 
 End-to-end specs in `frontend/tests/e2e` cover check-in on an open meeting, the landing page
-organizer sign-in link, and admin sign-in plus meeting creation, using Playwright with Chromium.
+organizer sign-in link, admin sign-in plus meeting creation, and the staging label and organizer
+sidebar layout (the sticky label above the sidebar and topbar with no overlap, and the sidebar at
+the top of the window without the label), using Playwright with Chromium.
 Install the browser once per machine (needs network):
 
 ```bash
@@ -287,7 +289,7 @@ npm run test:e2e
 ```
 
 CI runs the same suite against a fresh Docker Compose stack in the `smoke` job, with a per-run
-throwaway organizer, and uploads the three screenshots as the `smoke-screenshots` artifact for 7
+throwaway organizer, and uploads the four screenshots as the `smoke-screenshots` artifact for 7
 days.
 
 ## Active meeting behavior

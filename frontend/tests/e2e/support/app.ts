@@ -162,6 +162,29 @@ export async function createOpenMeeting(
   return meeting;
 }
 
+export async function createDraftMeetings(
+  request: APIRequestContext,
+  csrfToken: string,
+  count: number,
+): Promise<CreatedMeeting[]> {
+  const meetings: CreatedMeeting[] = [];
+  const baseTime = Date.now();
+  for (let index = 0; index < count; index += 1) {
+    const created = await request.post("/api/v1/admin/meetings", {
+      headers: { "X-CSRF-Token": csrfToken },
+      data: {
+        title: `E2E draft meeting ${uniqueSuffix()}-${index}`,
+        starts_at: new Date(baseTime + index * 60_000).toISOString(),
+      },
+    });
+    if (!created.ok()) {
+      throw new Error(`Creating draft meeting failed with status ${created.status()}`);
+    }
+    meetings.push((await created.json()) as CreatedMeeting);
+  }
+  return meetings;
+}
+
 export async function closeMeeting(
   request: APIRequestContext,
   csrfToken: string,
