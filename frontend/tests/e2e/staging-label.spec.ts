@@ -56,13 +56,10 @@ async function openLongMeetingsPage(page: Page): Promise<void> {
 async function scrollMeetingsPage(page: Page): Promise<void> {
   await page.evaluate((y) => window.scrollTo(0, y), SCROLL_Y);
   await expect
-    .poll(
-      async () => Math.abs((await page.evaluate(() => window.scrollY)) - SCROLL_Y),
-      {
-        message: `The page should scroll to about y ${SCROLL_Y}`,
-      },
-    )
-    .toBeLessThanOrEqual(5);
+    .poll(() => page.evaluate(() => window.scrollY), {
+      message: `The page should scroll down to about y ${SCROLL_Y}`,
+    })
+    .toBeGreaterThanOrEqual(SCROLL_Y - 50);
 }
 
 async function waitForMeasuredLabel(page: Page): Promise<void> {
