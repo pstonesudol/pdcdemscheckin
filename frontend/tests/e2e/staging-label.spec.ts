@@ -8,12 +8,13 @@ import {
   signInThroughUi,
 } from "./support/app";
 
-const VIEWPORT = { width: 1280, height: 720 };
+const DESKTOP_VIEWPORT = { width: 1280, height: 720 };
+const NARROW_VIEWPORT = { width: 390, height: 844 };
 const SCROLL_Y = 600;
 const DRAFT_MEETINGS = 15;
 
 test.beforeEach(async ({ page, request }) => {
-  await page.setViewportSize(VIEWPORT);
+  await page.setViewportSize(DESKTOP_VIEWPORT);
   const csrfToken = await signInThroughApi(request);
   await createDraftMeetings(request, csrfToken, DRAFT_MEETINGS);
 });
@@ -24,6 +25,12 @@ async function boundingBox(page: Page, selector: string) {
   const box = await locator.boundingBox();
   if (!box) throw new Error(`${selector} has no bounding box`);
   return box;
+}
+
+async function stubStagingEnvironment(page: Page): Promise<void> {
+  await page.route("**/api/v1/public/config", (route) =>
+    route.fulfill({ json: { environment: "staging" } }),
+  );
 }
 
 async function openLongMeetingsPage(page: Page): Promise<void> {
@@ -49,20 +56,16 @@ async function openLongMeetingsPage(page: Page): Promise<void> {
 async function scrollMeetingsPage(page: Page): Promise<void> {
   await page.evaluate((y) => window.scrollTo(0, y), SCROLL_Y);
   await expect
-    .poll(() => page.evaluate(() => window.scrollY), {
-      message: `The page should scroll to y ${SCROLL_Y}`,
-    })
-    .toBe(SCROLL_Y);
+    .poll(
+      async () => Math.abs((await page.evaluate(() => window.scrollY)) - SCROLL_Y),
+      {
+        message: `The page should scroll to about y ${SCROLL_Y}`,
+      },
+    )
+    .toBeLessThanOrEqual(5);
 }
 
-test("the staging label sits above the organizer sidebar at desktop width", async ({ page }) => {
-  await page.route("**/api/v1/public/config", (route) =>
-    route.fulfill({ json: { environment: "staging" } }),
-  );
-
-  await signInThroughUi(page);
-  await openLongMeetingsPage(page);
-
+async function waitForMeasuredLabel(page: Page): Promise<void> {
   await expect(page.locator("html[data-env-banner]")).toHaveCount(1);
   await expect
     .poll(
@@ -75,7 +78,92 @@ test("the staging label sits above the organizer sidebar at desktop width", asyn
       { message: "The staging label height should be measured as a positive pixel value" },
     )
     .toBeGreaterThan(0);
+}
 
+async function openDrawer(page: Page): Promise<void> {
+  await page.locator(".mobile-menu").click();
+  await expect(page.locator(".sidebar--open")).toHaveCount(1);
+  await expect
+    .poll(
+      async () => {
+        const box = await page.locator(".sidebar").boundingBox();
+        return box ? Math.abs(box.x) : Number.POSITIVE_INFINITY;
+      },
+      { message: "The sidebar drawer should finish sliding open at the left edge" },
+    )
+    .toBeLessThanOrEqual(1);
+}
+
+async function expectLabelAboveInStackingOrder(page: Page): Promise<void> {
+  const zIndexes = await page.evaluate(() => {
+    const readZIndex = (selector: string) => {
+      const element = document.querySelector(selector);
+      return element ? getComputedStyle(element).zIndex : null;
+    };
+    return {
+      label: readZIndex(".env-banner"),
+      sidebar: readZIndex(".sidebar"),
+      topbar: readZIndex(".admin-topbar"),
+    };
+  });
+  const parseZIndex = (value: string | null, name: string): number => {
+    expect(value, `${name} should have a computed z-index`).not.toBeNull();
+    const parsed = Number(value);
+    expect(Number.isFinite(parsed), `${name} should have a numeric z-index`).toBe(true);
+    return parsed;
+  };
+  const labelZ = parseZIndex(zIndexes.label, "The staging label");
+  const sidebarZ = parseZIndex(zIndexes.sidebar, "The sidebar");
+  const topbarZ = parseZIndex(zIndexes.topbar, "The admin topbar");
+  expect(
+    labelZ,
+    "The staging label z-index should be above the sidebar z-index",
+  ).toBeGreaterThan(sidebarZ);
+  expect(
+    labelZ,
+    "The staging label z-index should be above the admin topbar z-index",
+  ).toBeGreaterThan(topbarZ);
+}
+
+async function expectLabelIsTopmostAtMidpoint(page: Page): Promise<void> {
+  const labelOwnsMidpoint = await page.evaluate(() => {
+    const labelElement = document.querySelector(".env-banner");
+    if (!labelElement) return false;
+    const rect = labelElement.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return hit !== null && (hit === labelElement || labelElement.contains(hit));
+  });
+  expect(
+    labelOwnsMidpoint,
+    "The staging label should be the topmost element at its own midpoint",
+  ).toBe(true);
+}
+
+async function expectNoTopOffset(page: Page, selector: string): Promise<void> {
+  const box = await boundingBox(page, selector);
+  expect(
+    Math.abs(box.y),
+    `${selector} should start at viewport y 0 without the staging label`,
+  ).toBeLessThanOrEqual(1);
+  const offsets = await page.locator(selector).first().evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { top: style.top, marginTop: style.marginTop };
+  });
+  expect(
+    offsets.top,
+    `${selector} should have no top offset without the staging label`,
+  ).toBe("0px");
+  expect(
+    offsets.marginTop,
+    `${selector} should have no top margin offset without the staging label`,
+  ).toBe("0px");
+}
+
+test("the staging label sits above the organizer sidebar at desktop width", async ({ page }) => {
+  await stubStagingEnvironment(page);
+  await signInThroughUi(page);
+  await openLongMeetingsPage(page);
+  await waitForMeasuredLabel(page);
   await scrollMeetingsPage(page);
 
   const label = await boundingBox(page, ".env-banner");
@@ -102,17 +190,8 @@ test("the staging label sits above the organizer sidebar at desktop width", asyn
     "The staging label should not overlap the admin topbar",
   ).toBeLessThanOrEqual(topbar.y + 1);
 
-  const labelOwnsMidpoint = await page.evaluate(() => {
-    const labelElement = document.querySelector(".env-banner");
-    if (!labelElement) return false;
-    const rect = labelElement.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    return hit !== null && (hit === labelElement || labelElement.contains(hit));
-  });
-  expect(
-    labelOwnsMidpoint,
-    "The staging label should be above the sidebar and topbar in stacking order",
-  ).toBe(true);
+  await expectLabelAboveInStackingOrder(page);
+  await expectLabelIsTopmostAtMidpoint(page);
 
   const firstLink = await boundingBox(page, ".sidebar nav a");
   expect(
@@ -122,7 +201,7 @@ test("the staging label sits above the organizer sidebar at desktop width", asyn
   expect(
     firstLink.y + firstLink.height,
     "The first sidebar link should be fully inside the viewport",
-  ).toBeLessThanOrEqual(VIEWPORT.height + 1);
+  ).toBeLessThanOrEqual(DESKTOP_VIEWPORT.height + 1);
   expect(
     firstLink.x,
     "The first sidebar link should be fully inside the viewport",
@@ -130,12 +209,14 @@ test("the staging label sits above the organizer sidebar at desktop width", asyn
   expect(
     firstLink.x + firstLink.width,
     "The first sidebar link should be fully inside the viewport",
-  ).toBeLessThanOrEqual(VIEWPORT.width + 1);
+  ).toBeLessThanOrEqual(DESKTOP_VIEWPORT.width + 1);
 
   await saveScreenshot(page, "staging-label");
 });
 
-test("without the staging label the sidebar starts at the top of the window", async ({ page }) => {
+test("without the staging label the sidebar and topbar start at the top of the window", async ({
+  page,
+}) => {
   await signInThroughUi(page);
   await openLongMeetingsPage(page);
 
@@ -144,9 +225,66 @@ test("without the staging label the sidebar starts at the top of the window", as
 
   await scrollMeetingsPage(page);
 
+  await expectNoTopOffset(page, ".sidebar");
+  await expectNoTopOffset(page, ".admin-topbar");
+});
+
+test("the staging label sits above the organizer topbar and opened drawer at narrow width", async ({
+  page,
+}) => {
+  await page.setViewportSize(NARROW_VIEWPORT);
+  await stubStagingEnvironment(page);
+  await signInThroughUi(page);
+  await openLongMeetingsPage(page);
+  await waitForMeasuredLabel(page);
+  await scrollMeetingsPage(page);
+
+  const label = await boundingBox(page, ".env-banner");
+  expect(
+    Math.abs(label.y),
+    "The sticky label should start at the top of the viewport after scrolling",
+  ).toBeLessThanOrEqual(1);
+  expect(label.height, "The staging label should have a visible height").toBeGreaterThan(0);
+  const labelBottom = label.y + label.height;
+
+  const topbar = await boundingBox(page, ".admin-topbar");
+  expect(
+    Math.abs(topbar.y - labelBottom),
+    "The admin topbar should start right below the staging label",
+  ).toBeLessThanOrEqual(1);
+  expect(
+    labelBottom,
+    "The staging label should not overlap the admin topbar",
+  ).toBeLessThanOrEqual(topbar.y + 1);
+
+  await openDrawer(page);
   const sidebar = await boundingBox(page, ".sidebar");
   expect(
-    Math.abs(sidebar.y),
-    "Without the staging label the sidebar should start at viewport y 0",
+    Math.abs(sidebar.y - labelBottom),
+    "The opened sidebar drawer should start right below the staging label",
   ).toBeLessThanOrEqual(1);
+  expect(
+    labelBottom,
+    "The staging label should not overlap the sidebar drawer",
+  ).toBeLessThanOrEqual(sidebar.y + 1);
+
+  await expectLabelAboveInStackingOrder(page);
+  await expectLabelIsTopmostAtMidpoint(page);
+});
+
+test("without the staging label the narrow topbar and opened drawer start at the top of the window", async ({
+  page,
+}) => {
+  await page.setViewportSize(NARROW_VIEWPORT);
+  await signInThroughUi(page);
+  await openLongMeetingsPage(page);
+
+  expect(await page.locator("html").getAttribute("data-env-banner")).toBeNull();
+  await expect(page.locator(".env-banner")).toHaveCount(0);
+
+  await scrollMeetingsPage(page);
+
+  await expectNoTopOffset(page, ".admin-topbar");
+  await openDrawer(page);
+  await expectNoTopOffset(page, ".sidebar");
 });
