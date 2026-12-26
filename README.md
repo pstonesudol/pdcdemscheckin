@@ -249,8 +249,9 @@ curl --fail http://127.0.0.1:8000/api/health
 
 End-to-end specs in `frontend/tests/e2e` cover check-in on an open meeting, the landing page
 organizer sign-in link, admin sign-in plus meeting creation, and the staging label and organizer
-sidebar layout (the sticky label above the sidebar and topbar with no overlap, and the sidebar at
-the top of the window without the label), using Playwright with Chromium.
+sidebar layout at desktop and narrow widths (the sticky label above the sidebar and topbar with no
+overlap, the opened mobile drawer below the label, and the sidebar and topbar at the top of the
+window without the label), using Playwright with Chromium.
 Install the browser once per machine (needs network):
 
 ```bash
